@@ -1,0 +1,136 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/services/auth/get-current-user";
+import { billingContactSchema, billingUnitSchema, companySchema, mappingRuleSchema, normalizeMappingSource } from "@/validations/commercial";
+import { syncMilldeskStructure } from "@/services/commercial/sync-milldesk-structure";
+
+export type RegistryActionState = { success?: string; error?: string };
+const checked = (formData: FormData, field: string) => formData.get(field) === "on";
+
+async function authorizedClient() {
+  const user = await getCurrentUser();
+  if (!user || !user.roles.some((role) => role === "ADMIN" || role === "TI_BILLING")) return null;
+  return { user, supabase: await createClient() };
+}
+
+export async function createCompany(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite alterar cadastros." };
+  const input = companySchema.safeParse({ name: formData.get("name"), legalName: formData.get("legalName"), document: formData.get("document"), code: formData.get("code"), billingEnabled: checked(formData, "billingEnabled"), notes: formData.get("notes") });
+  if (!input.success) return { error: input.error.issues[0]?.message ?? "Dados inválidos." };
+  const { error } = await context.supabase.from("companies").insert({ name: input.data.name, legal_name: input.data.legalName, document: input.data.document, code: input.data.code, billing_enabled: input.data.billingEnabled, notes: input.data.notes });
+  if (error) return { error: error.code === "23505" ? "Código ou documento já cadastrado." : "Não foi possível cadastrar a empresa." };
+  revalidatePath("/cadastros");
+  return { success: "Empresa cadastrada com sucesso." };
+}
+
+export async function createBillingUnit(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite alterar cadastros." };
+  const input = billingUnitSchema.safeParse({ companyId: formData.get("companyId"), name: formData.get("name"), code: formData.get("code"), type: formData.get("type"), costCenter: formData.get("costCenter"), billingEnabled: checked(formData, "billingEnabled"), notes: formData.get("notes") });
+  if (!input.success) return { error: input.error.issues[0]?.message ?? "Dados inválidos." };
+  const { error } = await context.supabase.from("billing_units").insert({ company_id: input.data.companyId, name: input.data.name, code: input.data.code, type: input.data.type, cost_center: input.data.costCenter, billing_enabled: input.data.billingEnabled, notes: input.data.notes });
+  if (error) return { error: error.code === "23505" ? "Já existe uma unidade com esse código na empresa." : "Não foi possível cadastrar a unidade." };
+  revalidatePath("/cadastros");
+  return { success: "Obra ou departamento cadastrado." };
+}
+
+export async function createBillingContact(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite alterar cadastros." };
+  const input = billingContactSchema.safeParse({ billingUnitId: formData.get("billingUnitId"), name: formData.get("name"), email: formData.get("email"), type: formData.get("type"), sendMeasurement: checked(formData, "sendMeasurement"), sendInvoice: checked(formData, "sendInvoice") });
+  if (!input.success) return { error: input.error.issues[0]?.message ?? "Dados inválidos." };
+  const { error } = await context.supabase.from("billing_contacts").insert({ billing_unit_id: input.data.billingUnitId, name: input.data.name, email: input.data.email, type: input.data.type, send_measurement: input.data.sendMeasurement, send_invoice: input.data.sendInvoice });
+  if (error) return { error: error.code === "23505" ? "Esse destinatário já está cadastrado para a unidade." : "Não foi possível cadastrar o responsável." };
+  revalidatePath("/cadastros");
+  return { success: "Responsável cadastrado." };
+}
+
+export async function updateBillingContact(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite alterar destinatários." };
+  const id = z.string().uuid().safeParse(formData.get("id"));
+  if (!id.success) return { error: "Destinatário inválido." };
+  const name = String(formData.get("name") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const type = z.enum(["TO", "CC", "BCC"]).safeParse(formData.get("type"));
+  if (name.length < 2 || !z.string().email().safeParse(email).success || !type.success) return { error: "Revise nome, e-mail e tipo do destinatário." };
+  const { error } = await context.supabase.from("billing_contacts").update({ name, email, type: type.data, active: checked(formData, "active"), send_measurement: checked(formData, "sendMeasurement"), send_invoice: checked(formData, "sendInvoice") }).eq("id", id.data);
+  if (error) return { error: error.code === "23505" ? "Esse e-mail já está cadastrado nesta unidade." : "Não foi possível atualizar o destinatário." };
+  revalidatePath("/cadastros");
+  return { success: "Destinatário atualizado." };
+}
+
+export async function syncCommercialStructure(): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite atualizar a estrutura comercial." };
+  try {
+    const result = await syncMilldeskStructure();
+    revalidatePath("/cadastros"); revalidatePath("/inventario"); revalidatePath("/cobrancas");
+    return { success: `${result.companiesCreated} empresa(s) e ${result.unitsCreated} departamento(s) criados; ${result.assetsLinked} vínculo(s) aplicados.` };
+  } catch {
+    return { error: "Não foi possível relacionar a estrutura do Milldesk. Nenhum boletim de medição foi habilitado automaticamente." };
+  }
+}
+
+export async function setCompanyBilling(formData: FormData) {
+  const context = await authorizedClient(); if (!context) return;
+  const id = z.string().uuid().safeParse(formData.get("id")); if (!id.success) return;
+  await context.supabase.from("companies").update({ billing_enabled: formData.get("enabled") === "true" }).eq("id", id.data);
+  revalidatePath("/cadastros"); revalidatePath("/cobrancas");
+}
+
+export async function setUnitBilling(formData: FormData) {
+  const context = await authorizedClient(); if (!context) return;
+  const id = z.string().uuid().safeParse(formData.get("id")); if (!id.success) return;
+  await context.supabase.from("billing_units").update({ billing_enabled: formData.get("enabled") === "true" }).eq("id", id.data);
+  revalidatePath("/cadastros"); revalidatePath("/cobrancas");
+}
+
+export async function saveDepartmentSettings(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient(); if (!context) return { error: "Seu perfil não permite editar departamentos." };
+  const unitId = z.string().uuid().safeParse(formData.get("unitId")); if (!unitId.success) return { error: "Departamento inválido." };
+  const enabled = formData.get("billingEnabled") === "yes";
+  const name = String(formData.get("contactName") ?? "").trim(); const email = String(formData.get("contactEmail") ?? "").trim().toLowerCase();
+  const type = z.enum(["TO", "CC", "BCC"]).safeParse(formData.get("contactType"));
+  if (enabled && (name.length < 2 || !z.string().email().safeParse(email).success || !type.success)) return { error: "Para cobrar, informe o nome e um e-mail válido do responsável." };
+  const unit = await context.supabase.from("billing_units").select("id,company_id").eq("id", unitId.data).maybeSingle();
+  if (!unit.data) return { error: "Departamento não encontrado." };
+  const updated = await context.supabase.from("billing_units").update({ billing_enabled: enabled }).eq("id", unitId.data);
+  if (updated.error) return { error: "Não foi possível atualizar o departamento." };
+  if (enabled) await context.supabase.from("companies").update({ billing_enabled: true }).eq("id", unit.data.company_id);
+  const contactIdRaw = String(formData.get("contactId") ?? ""); const contactId = z.string().uuid().safeParse(contactIdRaw);
+  if (email && name.length >= 2 && type.success) {
+    const values = { billing_unit_id: unitId.data, name, email, type: type.data, active: true, send_measurement: true };
+    const contactResult = contactId.success ? await context.supabase.from("billing_contacts").update(values).eq("id", contactId.data) : await context.supabase.from("billing_contacts").insert(values);
+    if (contactResult.error) return { error: contactResult.error.code === "23505" ? "Este e-mail já está cadastrado no departamento." : "A configuração do boletim foi atualizada, mas o responsável não pôde ser salvo." };
+  }
+  revalidatePath("/cadastros"); revalidatePath("/cobrancas");
+  return { success: enabled ? "Departamento habilitado e responsável salvo." : "Departamento definido como não faturável." };
+}
+
+export async function createMappingRule(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite mapear o inventário." };
+  const billingUnitValue = String(formData.get("billingUnitId") ?? "").trim();
+  const input = mappingRuleSchema.safeParse({ field: formData.get("field"), sourceValue: formData.get("sourceValue"), companyId: formData.get("companyId"), billingUnitId: billingUnitValue || null });
+  if (!input.success) return { error: input.error.issues[0]?.message ?? "Dados inválidos." };
+  const sourceColumn = input.data.field === "COMPANY" ? "source_company_name" : "source_department_name";
+  const targetColumn = input.data.field === "COMPANY" ? "company_id" : "billing_unit_id";
+  const { data: sourceAsset } = await context.supabase.from("assets").select("id").eq(sourceColumn, input.data.sourceValue).is(targetColumn, null).limit(1).maybeSingle();
+  if (!sourceAsset) return { error: "O texto selecionado não possui ativos pendentes para esse tipo de mapeamento." };
+  if (input.data.billingUnitId) {
+    const { data: validUnit } = await context.supabase.from("billing_units").select("id").eq("id", input.data.billingUnitId).eq("company_id", input.data.companyId).maybeSingle();
+    if (!validUnit) return { error: "A unidade selecionada não pertence à empresa informada." };
+  }
+  const { data: rule, error } = await context.supabase.from("inventory_mapping_rules").insert({ field: input.data.field, source_value: input.data.sourceValue, source_value_normalized: normalizeMappingSource(input.data.sourceValue), company_id: input.data.companyId, billing_unit_id: input.data.billingUnitId, created_by: context.user.id }).select("id").single();
+  if (error) return { error: error.code === "23505" ? "Esse texto de origem já possui um mapeamento." : "Não foi possível criar o mapeamento." };
+  const { data: affected, error: applyError } = await context.supabase.rpc("apply_inventory_mapping_rule", { p_rule_id: rule.id });
+  if (applyError) return { error: "A regra foi salva, mas não pôde ser aplicada aos ativos. Consulte os logs." };
+  revalidatePath("/cadastros");
+  revalidatePath("/inventario");
+  return { success: `Mapeamento aplicado a ${affected ?? 0} ativo(s).` };
+}

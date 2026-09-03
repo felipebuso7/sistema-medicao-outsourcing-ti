@@ -1,0 +1,2 @@
+import{describe,expect,it}from"vitest";import{canTransitionBilling,formatBillingNumber}from"./billing-state";
+describe("estado e numeração da cobrança",()=>{it("aceita apenas transições previstas",()=>{expect(canTransitionBilling("CALCULATED","READY")).toBe(true);expect(canTransitionBilling("READY","APPROVED")).toBe(false);expect(canTransitionBilling("INVOICED","CANCELLED")).toBe(false)});it("gera número legível",()=>{expect(formatBillingNumber(2026,8,1)).toBe("BM-2026-08-0001");expect(formatBillingNumber(2026,8,12)).toBe("BM-2026-08-0012")})});

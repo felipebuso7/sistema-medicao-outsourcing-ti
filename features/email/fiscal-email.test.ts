@@ -1,0 +1,2 @@
+import{describe,expect,it}from"vitest";import{buildFiscalEmail}from"./fiscal-email";
+describe("buildFiscalEmail",()=>{it("expõe competência, quantidade e total do lote",()=>{const email=buildFiscalEmail({month:8,year:2026,assetCount:53,billingCount:3,finalAmount:17635.7});expect(email.subject).toBe("Boletim de Faturamento Outsourcing - 08/2026");expect(email.body).toContain("53");expect(email.body).toContain("3");expect(email.body).toContain("R$ 17.635,70");expect(email.body).toContain("lote fiscal imutável");});});

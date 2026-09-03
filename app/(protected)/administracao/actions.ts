@@ -1,0 +1,50 @@
+"use server";
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { getCurrentUser } from "@/services/auth/get-current-user";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import { APP_ROLES } from "@/types/auth";
+import { templateSchema } from "@/features/email/template";
+
+export type AdminState = { error?: string; success?: string; version?: number };
+export async function saveBmTemplate(_: AdminState, data: FormData): Promise<AdminState> {
+  const actor = await getCurrentUser();
+  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  const parsed = templateSchema.safeParse({ subject: data.get("subject"), body: data.get("body") });
+  const version = z.coerce.number().int().min(0).safeParse(data.get("version"));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  if (!version.success) return { error: "Versão inválida. Atualize a página." };
+  // BM exposes only values available in the BM builder.
+  if (/\{\{quantidade_(boletins|ativos)\}\}/.test(parsed.data.subject + parsed.data.body)) return { error: "Variável não disponível no template do BM." };
+  const client = await createClient();
+  const result = await client.rpc("save_bm_email_template", { p_subject: parsed.data.subject, p_body: parsed.data.body, p_expected_version: version.data });
+  if (result.error) return { error: result.error.code === "40001" ? "Outro administrador alterou o template. Atualize a página antes de salvar." : "Não foi possível salvar. Verifique se a migração de templates está aplicada." };
+  revalidatePath("/administracao");
+  return { success: "Template salvo. Será usado nas próximas prévias de e-mail; mensagens já enviadas não foram alteradas.", version: result.data };
+}
+
+export async function invitePlatformUser(_: AdminState, data: FormData): Promise<AdminState> {
+  const actor = await getCurrentUser();
+  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  const parsed = z.object({ email: z.string().trim().email(), name: z.string().trim().min(2).max(160), role: z.enum(APP_ROLES) }).safeParse({ email: data.get("email"), name: data.get("name"), role: data.get("role") });
+  if (!parsed.success) return { error: "Revise nome, e-mail e perfil de acesso." };
+  let origin: URL;
+  try { origin = new URL(process.env.APP_URL ?? ""); } catch { return { error: "Configure APP_URL antes de enviar convites." }; }
+  if (origin.username || origin.password || (origin.protocol !== "https:" && !(origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname)))) return { error: "APP_URL precisa ser HTTPS (ou localhost para teste local)." };
+  if (process.env.VERCEL_ENV === "production" && ["localhost", "127.0.0.1"].includes(origin.hostname)) return { error: "Produção não pode enviar convites para localhost." };
+  const admin = createAdminClient();
+  const requested = await admin.from("audit_logs").insert({ user_id: actor.id, action: "USER_INVITE_REQUESTED", entity_type: "profiles", metadata: { email: parsed.data.email, role: parsed.data.role } });
+  if (requested.error) return { error: "Não foi possível registrar a solicitação. Nenhum convite foi enviado." };
+  const invited = await admin.auth.admin.inviteUserByEmail(parsed.data.email, { data: { full_name: parsed.data.name }, redirectTo: `${origin.origin}/auth/recovery` });
+  if (invited.error || !invited.data.user) return { error: "Convite não confirmado. O endereço pode já estar cadastrado ou o serviço de autenticação pode ter recusado o envio. Consulte a lista antes de repetir." };
+  const id = invited.data.user.id;
+  const roles = await admin.from("user_roles").select("role").eq("user_id", id);
+  if (roles.error || roles.data?.length) return { error: "Convite aceito pelo serviço, mas o perfil não foi alterado. Revise o usuário existente antes de repetir." };
+  const assigned = await admin.from("user_roles").insert({ user_id: id, role: parsed.data.role, granted_by: actor.id });
+  revalidatePath("/administracao");
+  if (assigned.error) return { error: "Convite aceito pelo serviço, mas o perfil não pôde ser atribuído. O usuário precisa de revisão administrativa antes de usar a plataforma." };
+  const logged = await admin.from("audit_logs").insert({ user_id: actor.id, action: "USER_INVITED", entity_type: "profiles", entity_id: id, after_data: { role: parsed.data.role } });
+  if (logged.error) return { error: "Usuário convidado e perfil atribuído, mas o registro final de auditoria falhou. Não repita o convite; revise a auditoria." };
+  return { success: "Convite aceito pelo serviço de autenticação. O usuário definirá a própria senha pelo link recebido. Confira também a pasta de spam." };
+}

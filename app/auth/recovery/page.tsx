@@ -1,0 +1,32 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { LoaderCircle, ShieldCheck } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+
+export default function RecoverySessionPage() {
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    const establishSession = async () => {
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      const accessToken = fragment.get("access_token");
+      const refreshToken = fragment.get("refresh_token");
+      if (!accessToken || !refreshToken || !["recovery", "invite"].includes(fragment.get("type") ?? "")) {
+        setError("Link de recuperação inválido ou incompleto.");
+        return;
+      }
+      const supabase = createClient();
+      const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (sessionError) {
+        setError("Não foi possível validar o link. Gere uma nova recuperação.");
+        return;
+      }
+      window.history.replaceState(null, "", "/auth/recovery");
+      window.location.replace("/definir-senha");
+    };
+    void establishSession();
+  }, []);
+
+  return <main className="grid min-h-screen place-items-center bg-[#0c2c3d] p-6"><section className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-2xl">{error ? <><ShieldCheck className="mx-auto h-8 w-8 text-red-600"/><h1 className="mt-4 text-xl font-bold">Link não validado</h1><p className="mt-2 text-sm text-red-700">{error}</p></> : <><LoaderCircle className="mx-auto h-8 w-8 animate-spin text-[#ef762f]"/><h1 className="mt-4 text-xl font-bold">Validando acesso seguro</h1><p className="mt-2 text-sm text-slate-500">Aguarde enquanto preparamos a definição da sua senha.</p></>}</section></main>;
+}

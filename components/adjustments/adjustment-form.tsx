@@ -1,0 +1,56 @@
+"use client";
+
+import { useActionState, useMemo, useState } from "react";
+import { LoaderCircle, Search } from "lucide-react";
+import { createAdjustment, type AdjustmentState } from "@/app/(protected)/ajustes/actions";
+
+export type AdjustmentAsset = {
+  id: string;
+  serial: string;
+  hostname: string | null;
+  employeeName: string | null;
+  companyName: string;
+  billingUnitName: string;
+  assetTypeName: string;
+  manufacturer: string | null;
+  model: string | null;
+};
+
+const initial: AdjustmentState = {};
+const field = "rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-[#ef762f]";
+
+export function AdjustmentForm({ assets }: { assets: AdjustmentAsset[] }) {
+  const [state, action, pending] = useActionState(createAdjustment, initial);
+  const [serial, setSerial] = useState("");
+  const selected = useMemo(() => assets.find((asset) => asset.serial.localeCompare(serial.trim(), undefined, { sensitivity: "accent" }) === 0) ?? null, [assets, serial]);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+
+  return <form action={action} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
+    <div className="grid gap-4 md:grid-cols-3">
+      <label className="grid gap-1 text-xs font-bold text-slate-600">Data do ajuste<input className={field} name="adjustmentDate" type="date" defaultValue={today} required/></label>
+      <label className="grid gap-1 text-xs font-bold text-slate-600 md:col-span-2">Número de série do ativo<div className="flex items-center rounded-lg border border-slate-200 px-3 focus-within:border-[#ef762f]"><Search className="h-4 w-4 text-slate-400"/><input className="w-full px-2 py-2.5 text-sm outline-none" list="adjustment-serials" value={serial} onChange={(event) => setSerial(event.target.value)} placeholder="Digite ou selecione o serial" autoComplete="off" required/></div></label>
+      <datalist id="adjustment-serials">{assets.map((asset) => <option key={asset.id} value={asset.serial}>{asset.hostname ?? asset.assetTypeName} · {asset.companyName} · {asset.billingUnitName}</option>)}</datalist>
+      <input type="hidden" name="assetId" value={selected?.id ?? ""}/>
+    </div>
+
+    {selected ? <section className="grid gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+      <Data label="Equipamento" value={`${selected.assetTypeName} · ${[selected.manufacturer, selected.model].filter(Boolean).join(" ") || selected.hostname || "—"}`}/>
+      <Data label="Responsável" value={selected.employeeName ?? "Sem responsável"}/>
+      <Data label="Empresa" value={selected.companyName}/>
+      <Data label="Obra / Departamento" value={selected.billingUnitName}/>
+    </section> : serial ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Selecione um número de série válido da lista para carregar o ativo.</p> : null}
+
+    <div className="grid gap-4 md:grid-cols-3">
+      <label className="grid gap-1 text-xs font-bold text-slate-600">Lançamento<select className={field} name="type" defaultValue="DEBIT"><option value="DEBIT">Débito / cobrança extra</option><option value="CREDIT">Crédito / abatimento</option></select></label>
+      <label className="grid gap-1 text-xs font-bold text-slate-600">Valor<input className={field} name="amount" required inputMode="decimal" placeholder="Ex.: 199,00"/></label>
+      <label className="grid gap-1 text-xs font-bold text-slate-600">Motivo<input className={field} name="reason" required minLength={2} maxLength={160} placeholder="Ex.: avaria ou abatimento"/></label>
+      <label className="grid gap-1 text-xs font-bold text-slate-600 md:col-span-3">Observação adicional (opcional)<textarea className={field} name="description" placeholder="Detalhes e evidências do lançamento" rows={2}/></label>
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+      <p className="text-xs text-slate-500">O ajuste será aprovado e contabilizado automaticamente no próximo BM disponível da obra deste ativo.</p>
+      <div className="flex items-center gap-3">{state.error ? <p role="alert" className="text-sm text-red-700">{state.error}</p> : state.success ? <p role="status" className="text-sm text-emerald-700">{state.success}</p> : null}<button disabled={pending || !selected} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{pending ? <LoaderCircle className="h-4 w-4 animate-spin"/> : null}Salvar ajuste</button></div>
+    </div>
+  </form>;
+}
+
+function Data({ label, value }: { label: string; value: string }) { return <div><span className="font-bold uppercase tracking-wide text-emerald-700">{label}</span><strong className="mt-1 block text-sm text-slate-800">{value}</strong></div>; }

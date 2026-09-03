@@ -1,0 +1,3 @@
+import{z}from"zod";
+export const improvementSchema=z.object({title:z.string().trim().min(5).max(200),opportunity:z.string().trim().min(10).max(5000),expectedValue:z.string().trim().min(5).max(3000),baselineName:z.string().trim().min(2).max(100),baselineValue:z.coerce.number().finite(),targetValue:z.coerce.number().finite(),unit:z.string().trim().min(1).max(40),dueAt:z.string().date().optional()});
+export const improvementTransitionSchema=z.object({id:z.string().uuid(),target:z.enum(["ASSESSING","APPROVED","IN_PROGRESS","VALIDATING","COMPLETED","REJECTED","REGISTERED"]),note:z.string().trim().min(3).max(3000),resultValue:z.coerce.number().finite().optional()});

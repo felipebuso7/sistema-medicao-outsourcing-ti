@@ -1,0 +1,189 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id           String        @id @default(cuid())
+  legalName    String
+  tradeName    String
+  taxId        String?       @unique
+  internalCode String        @unique
+  active       Boolean       @default(true)
+  notes        String?
+  units        OrgUnit[]
+  assets       Asset[]
+  prices       Price[]
+  recipients   Recipient[]
+  extras       ExtraCharge[]
+  measurements Measurement[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model OrgUnit {
+  id           String        @id @default(cuid())
+  companyId    String
+  company      Company       @relation(fields: [companyId], references: [id])
+  code         String
+  name         String
+  contract     String?
+  department   String?
+  active       Boolean       @default(true)
+  assets       Asset[]
+  prices       Price[]
+  recipients   Recipient[]
+  extras       ExtraCharge[]
+  measurements Measurement[]
+  @@unique([companyId, code])
+}
+
+model CatalogItem {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  category    String
+  matchRule   String
+  active      Boolean  @default(true)
+  prices      Price[]
+  assets      Asset[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Asset {
+  id             String       @id @default(cuid())
+  sourceId       String       @unique
+  hostname       String
+  serial         String?
+  patrimony      String?
+  sourceType     String
+  model          String?
+  userName       String?
+  status         String       @default("ACTIVE")
+  billableFrom   DateTime?
+  billableUntil  DateTime?
+  companyId      String?
+  company        Company?     @relation(fields: [companyId], references: [id])
+  orgUnitId      String?
+  orgUnit        OrgUnit?     @relation(fields: [orgUnitId], references: [id])
+  catalogItemId  String?
+  catalogItem    CatalogItem? @relation(fields: [catalogItemId], references: [id])
+  sourcePayload  String
+  syncError      String?
+  lastSyncedAt   DateTime     @default(now())
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model Price {
+  id            String      @id @default(cuid())
+  catalogItemId String
+  catalogItem   CatalogItem @relation(fields: [catalogItemId], references: [id])
+  companyId     String?
+  company       Company?    @relation(fields: [companyId], references: [id])
+  orgUnitId     String?
+  orgUnit       OrgUnit?    @relation(fields: [orgUnitId], references: [id])
+  amountCents   Int
+  validFrom     DateTime
+  validUntil    DateTime?
+  priority      Int         @default(0)
+  createdAt     DateTime    @default(now())
+}
+
+model Recipient {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id])
+  orgUnitId String?
+  orgUnit   OrgUnit? @relation(fields: [orgUnitId], references: [id])
+  name      String
+  email     String
+  kind      String   @default("TO")
+  active    Boolean  @default(true)
+}
+
+model ExtraCharge {
+  id           String   @id @default(cuid())
+  competence   String
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id])
+  orgUnitId    String
+  orgUnit      OrgUnit  @relation(fields: [orgUnitId], references: [id])
+  assetId      String?
+  serial       String?
+  description  String
+  nature       String
+  quantity     Int      @default(1)
+  unitCents    Int
+  totalCents   Int
+  status       String   @default("APPROVED")
+  createdBy    String   @default("local-admin")
+  createdAt    DateTime @default(now())
+}
+
+model Measurement {
+  id             String            @id @default(cuid())
+  competence     String
+  companyId      String
+  company        Company           @relation(fields: [companyId], references: [id])
+  orgUnitId      String
+  orgUnit        OrgUnit           @relation(fields: [orgUnitId], references: [id])
+  status         String            @default("DRAFT")
+  recurringCents Int
+  extraCents     Int
+  totalCents     Int
+  snapshot       String
+  pdfGeneratedAt DateTime?
+  sentAt         DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  items          MeasurementItem[]
+  emailLogs      EmailLog[]
+  @@unique([competence, companyId, orgUnitId])
+}
+
+model MeasurementItem {
+  id             String      @id @default(cuid())
+  measurementId  String
+  measurement    Measurement @relation(fields: [measurementId], references: [id], onDelete: Cascade)
+  assetSourceId  String?
+  hostname       String?
+  serial         String?
+  userName       String?
+  catalogCode    String
+  description    String
+  quantity       Int
+  unitCents      Int
+  recurringCents Int
+  adjustmentCents Int
+  totalCents     Int
+  nature         String      @default("NORMAL")
+}
+
+model EmailLog {
+  id            String      @id @default(cuid())
+  measurementId String
+  measurement   Measurement @relation(fields: [measurementId], references: [id], onDelete: Cascade)
+  recipients    String
+  subject       String
+  mode          String
+  status        String
+  error         String?
+  createdAt     DateTime    @default(now())
+}
+
+model SyncRun {
+  id         String   @id @default(cuid())
+  provider   String
+  status     String
+  imported   Int      @default(0)
+  rejected   Int      @default(0)
+  message    String?
+  createdAt  DateTime @default(now())
+  finishedAt DateTime?
+}

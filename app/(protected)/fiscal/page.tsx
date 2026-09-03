@@ -1,0 +1,91 @@
+import { randomUUID } from "node:crypto";
+import { Download, FileSpreadsheet, Mail } from "lucide-react";
+import { closeFiscalPeriod, createFiscalBatch, generateFiscalDocument, sendFiscalEmail } from "./actions";
+import { buildFiscalEmail } from "@/features/email/fiscal-email";
+import { formatBrl } from "@/features/pricing/domain/pricing";
+import { currentCompetence } from "@/lib/domain";
+import { hasSupabaseEnvironment } from "@/lib/env";
+import { createClient } from "@/lib/supabase/server";
+
+type FiscalRow = { id: string; billing_number: string; final_amount: string | number; companies: unknown; billing_units: unknown; billing_items: Array<{ count: number }> };
+type Batch = { id: string; batch_number: string; status: string; billing_count: number; asset_count: number; final_amount: string | number; snapshot_hash: string; created_at: string };
+type Document = { id: string; version: number; sha256: string; size_bytes: number; created_at: string };
+type EmailLog = { id: string; to_addresses: string[]; status: string; provider: string; provider_message_id: string | null; sent_at: string | null };
+type Closure = { id: string; billing_count: number; closed_at: string };
+
+export default async function FiscalPage({ searchParams }: { searchParams: Promise<{ competence?: string }> }) {
+  const query = await searchParams;
+  const competence = query.competence ?? currentCompetence();
+  const [referenceYear, referenceMonth] = competence.split("-").map(Number);
+  let rows: FiscalRow[] = [], periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
+
+  if (hasSupabaseEnvironment()) {
+    const client = await createClient();
+    const { data: period } = await client.from("billing_periods").select("id,status").eq("reference_year", referenceYear).eq("reference_month", referenceMonth).maybeSingle();
+    if (period) {
+      periodId = period.id; periodStatus = period.status;
+      const [bulletins, batches] = await Promise.all([
+        client.from("billings").select("id,billing_number,final_amount,companies(name),billing_units(name),billing_items(count)").eq("billing_period_id", period.id).eq("status", "APPROVED").order("billing_number"),
+        client.from("fiscal_batches").select("id,batch_number,status,billing_count,asset_count,final_amount,snapshot_hash,created_at").eq("billing_period_id", period.id).neq("status", "CANCELLED").maybeSingle(),
+      ]);
+      rows = (bulletins.data ?? []) as unknown as FiscalRow[];
+      batch = batches.data;
+      if (batch) {
+        const [documents, logs, closures] = await Promise.all([
+          client.from("fiscal_documents").select("id,version,sha256,size_bytes,created_at").eq("fiscal_batch_id", batch.id).eq("document_type", "XLSX").eq("is_current", true).maybeSingle(),
+          client.from("fiscal_email_logs").select("id,to_addresses,status,provider,provider_message_id,sent_at").eq("fiscal_batch_id", batch.id).order("requested_at", { ascending: false }).limit(10),
+          client.from("fiscal_period_closures").select("id,billing_count,closed_at").eq("fiscal_batch_id", batch.id).maybeSingle(),
+        ]);
+        document = documents.data;
+        emailLogs = (logs.data ?? []) as EmailLog[];
+        closure = closures.data;
+      }
+    }
+  }
+
+  const total = rows.reduce((sum, row) => sum + Number(row.final_amount), 0);
+  const assets = rows.reduce((sum, row) => sum + (row.billing_items?.[0]?.count ?? 0), 0);
+  const email = batch ? buildFiscalEmail({ month: referenceMonth, year: referenceYear, assetCount: batch.asset_count, billingCount: batch.billing_count, finalAmount: Number(batch.final_amount) }) : null;
+  const emailMode = (process.env.EMAIL_MODE ?? "dry-run").toLowerCase();
+
+  return <div className="mx-auto max-w-7xl space-y-6">
+    <section className="flex flex-wrap items-end justify-between gap-4">
+      <div><p className="text-xs font-bold uppercase tracking-wider text-[#ef762f]">Fiscal</p><h2 className="mt-2 text-2xl font-bold">Consolidado fiscal</h2><p className="mt-1 text-sm text-slate-500">Consolidação imutável dos boletins aprovados, geração do XLSX e envio para faturamento.</p></div>
+      <form className="flex gap-2"><input className="rounded-lg border bg-white px-3 py-2 text-sm" name="competence" type="month" defaultValue={competence}/><button className="rounded-lg bg-[#0b334f] px-4 py-2 text-sm font-bold text-white">Consultar</button></form>
+    </section>
+
+    <section className="grid gap-4 sm:grid-cols-3">{[["Boletins aprovados", rows.length], ["Equipamentos", assets], ["Total geral", formatBrl(total)]].map(([label, value]) => <article className="rounded-xl border bg-white p-5" key={label}><span className="text-xs text-slate-500">{label}</span><strong className="mt-2 block text-2xl">{value}</strong></article>)}</section>
+
+    {batch ? <section className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950">
+      <div className="flex flex-wrap items-center justify-between gap-3"><span><strong>{batch.batch_number}</strong> · {batch.status} · {batch.billing_count} boletins · {batch.asset_count} ativos · {formatBrl(batch.final_amount)}</span><span className="font-mono text-[10px]">SHA-256 {batch.snapshot_hash.slice(0, 16)}…</span></div>
+      <div className="flex flex-wrap gap-2">
+        {batch.status === "DRAFT" || batch.status === "READY" ? <form action={generateFiscalDocument}><input type="hidden" name="batchId" value={batch.id}/><button className="rounded-lg bg-[#0b334f] px-4 py-2 text-xs font-bold text-white">{document ? "Gerar nova versão XLSX" : "Gerar boletim de faturamento XLSX"}</button></form> : null}
+        {document ? <a className="flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-xs font-bold" href={`/api/fiscal/${batch.id}/xlsx`}><Download className="h-4 w-4"/>Baixar XLSX v{document.version}</a> : null}
+      </div>
+    </section> : periodId && rows.length ? <form action={createFiscalBatch} className="flex items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50 p-5"><input type="hidden" name="periodId" value={periodId}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/><p className="text-sm text-blue-950"><strong>Criar lote fiscal imutável</strong><br/><span className="text-xs">Congela os boletins de medição aprovados e seus totais para faturamento.</span></p><button className="rounded-lg bg-[#0b334f] px-4 py-2.5 text-sm font-bold text-white">Criar lote</button></form> : null}
+
+    {batch?.status === "READY" && document && email ? <section className="rounded-xl border bg-white p-5">
+      <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O XLSX atual será anexado e o comprovante ficará registrado.</p></div></header>
+      {emailMode !== "smtp" ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até o SMTP ser configurado.</p> : null}
+      <form action={sendFiscalEmail} className="grid gap-4 md:grid-cols-2">
+        <input type="hidden" name="batchId" value={batch.id}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/>
+        <label className="grid gap-1 text-xs font-bold">Para<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="to" type="text" placeholder="fiscal@empresa.com.br" required/></label>
+        <label className="grid gap-1 text-xs font-bold">Cc<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="cc" type="text" placeholder="gestor@empresa.com.br"/></label>
+        <label className="grid gap-1 text-xs font-bold md:col-span-2">Assunto<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="subject" defaultValue={email.subject} required/></label>
+        <label className="grid gap-1 text-xs font-bold md:col-span-2">Mensagem<textarea className="min-h-52 rounded-lg border px-3 py-2 text-sm font-normal" name="body" defaultValue={email.body} required/></label>
+        <div className="md:col-span-2"><button className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white">Enviar ao fiscal com XLSX</button></div>
+      </form>
+    </section> : null}
+
+    {batch?.status === "SENT" && !closure ? <section className="rounded-xl border border-blue-200 bg-blue-50 p-5">
+      <h3 className="font-bold text-blue-950">Encerrar competência após liberação fiscal</h3>
+      <p className="mt-1 text-xs leading-5 text-blue-900">Esta ação confere se todos os BMs ativos estão aprovados e pertencem ao lote enviado. Em seguida, marca os BMs como faturados e fecha a competência de forma auditável.</p>
+      <form action={closeFiscalPeriod} className="mt-4 flex flex-wrap items-center justify-between gap-4"><input type="hidden" name="batchId" value={batch.id}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/><label className="flex items-center gap-2 text-xs font-bold text-blue-950"><input type="checkbox" name="confirmation" value="CLOSE" required/>Confirmo o encerramento definitivo desta competência</label><button className="rounded-lg bg-[#0b334f] px-5 py-2.5 text-sm font-bold text-white">Encerrar competência</button></form>
+    </section> : null}
+    {closure ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950"><strong>Competência encerrada com rastreabilidade.</strong><p className="mt-1 text-xs">{closure.billing_count} BM(s) marcados como faturados em {new Date(closure.closed_at).toLocaleString("pt-BR")}.</p></section> : periodStatus === "CLOSED" ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950"><strong>Competência encerrada.</strong></section> : null}
+
+    {emailLogs.length ? <section className="rounded-xl border bg-white p-5"><h3 className="mb-3 font-bold">Histórico de envio fiscal</h3><div className="space-y-2">{emailLogs.map((log) => <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 p-3 text-xs" key={log.id}><span><strong>{log.status}</strong> · {log.to_addresses.join(", ")} · {log.provider}</span><span>{log.sent_at ? new Date(log.sent_at).toLocaleString("pt-BR") : "Pendente"}</span></div>)}</div></section> : null}
+
+    <section className="overflow-hidden rounded-xl border bg-white"><header className="flex items-center justify-between border-b p-5"><span className="flex items-center gap-2 font-bold"><FileSpreadsheet className="h-5 w-5 text-emerald-700"/>Boletins de medição aprovados</span><a className="rounded-lg border px-3 py-2 text-xs font-bold" href={`/api/consolidated?competence=${competence}`}>Baixar CSV</a></header><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Boletim de medição", "Empresa", "Departamento", "Itens", "Total"].map((label) => <th className="px-5 py-3" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((row) => { const company = (row.companies as Array<{ name: string }>)[0], unit = (row.billing_units as Array<{ name: string }>)[0]; return <tr className="border-t" key={row.id}><td className="px-5 py-3 font-bold">{row.billing_number}</td><td className="px-5 py-3">{company?.name}</td><td className="px-5 py-3">{unit?.name}</td><td className="px-5 py-3">{row.billing_items?.[0]?.count ?? 0}</td><td className="px-5 py-3 font-bold">{formatBrl(row.final_amount)}</td></tr>; })}{!rows.length ? <tr><td className="px-5 py-10 text-center text-slate-500" colSpan={5}>Nenhum boletim de medição aprovado nesta competência.</td></tr> : null}</tbody></table></section>
+  </div>;
+}

@@ -1,0 +1,4 @@
+-- O primeiro ADMIN deve ser concedido por operador autorizado após criar o usuário no Auth.
+-- Substitua o e-mail abaixo e execute apenas em ambiente controlado:
+-- insert into public.user_roles (user_id, role)
+-- select id, 'ADMIN'::public.app_role from auth.users where email = 'admin@empresa.com';

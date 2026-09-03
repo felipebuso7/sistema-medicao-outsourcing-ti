@@ -1,0 +1,67 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { competenceFromIsoDate, formatCompetence, nextCompetence } from "@/features/adjustments/domain/schedule-adjustment";
+import { parseBrlInput } from "@/features/pricing/domain/pricing";
+import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/services/auth/get-current-user";
+
+export type AdjustmentState = { success?: string; error?: string };
+const schema = z.object({
+  adjustmentDate: z.string(), assetId: z.string().uuid("Selecione um serial válido."), type: z.enum(["DEBIT", "CREDIT"]),
+  reason: z.string().trim().min(2).max(160), description: z.string().trim().max(2_000), amount: z.string(),
+}).superRefine((value, context) => {
+  try { competenceFromIsoDate(value.adjustmentDate); } catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["adjustmentDate"], message: error instanceof Error ? error.message : "Data inválida." }); }
+  try { parseBrlInput(value.amount); } catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["amount"], message: error instanceof Error ? error.message : "Valor inválido." }); }
+});
+
+export async function createAdjustment(_: AdjustmentState, formData: FormData): Promise<AdjustmentState> {
+  const user = await getCurrentUser();
+  if (!user || !user.roles.some((role) => role === "ADMIN" || role === "TI_BILLING")) return { error: "Perfil sem permissão." };
+  const parsed = schema.safeParse({ adjustmentDate: formData.get("adjustmentDate"), assetId: formData.get("assetId"), type: formData.get("type"), reason: formData.get("reason"), description: formData.get("description") ?? "", amount: formData.get("amount") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  const data = parsed.data;
+  const supabase = await createClient();
+  const { data: asset, error: assetError } = await supabase.from("assets").select("id,enabled,serial,company_id,billing_unit_id").eq("id", data.assetId).maybeSingle();
+  if (assetError || !asset || !asset.enabled) return { error: "Ativo não encontrado ou desativado." };
+  if (!asset.serial || !asset.company_id || !asset.billing_unit_id) return { error: "O ativo precisa ter serial, empresa e obra/departamento vinculados." };
+
+  let competence = competenceFromIsoDate(data.adjustmentDate);
+  let targetPeriod: { id: string; status: string } | null = null;
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const [year, month] = competence.split("-").map(Number);
+    const existingPeriod = await supabase.from("billing_periods").select("id,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
+    if (existingPeriod.error) return { error: "Não foi possível verificar a competência do ajuste." };
+    if (existingPeriod.data) {
+      const existingBilling = await supabase.from("billings").select("id").eq("billing_period_id", existingPeriod.data.id).eq("company_id", asset.company_id).eq("billing_unit_id", asset.billing_unit_id).eq("is_active_version", true).neq("status", "CANCELLED").limit(1).maybeSingle();
+      if (existingBilling.error) return { error: "Não foi possível verificar se já existe BM para a competência." };
+      if (!existingBilling.data && !["CLOSED", "CANCELLED"].includes(existingPeriod.data.status)) { targetPeriod = existingPeriod.data; break; }
+    } else {
+      const created = await supabase.from("billing_periods").insert({ reference_year: year, reference_month: month, start_date: `${competence}-01`, end_date: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) }).select("id,status").single();
+      if (created.error) return { error: "Não foi possível abrir a competência do ajuste." };
+      targetPeriod = created.data; break;
+    }
+    competence = nextCompetence(competence);
+  }
+  if (!targetPeriod) return { error: "Não foi encontrada uma competência futura disponível." };
+
+  const datePtBr = data.adjustmentDate.split("-").reverse().join("/");
+  const description = `[DATA_AJUSTE:${data.adjustmentDate}] ${data.description || data.reason}`;
+  const inserted = await supabase.from("billing_adjustments").insert({
+    billing_period_id: targetPeriod.id, company_id: asset.company_id, billing_unit_id: asset.billing_unit_id, asset_id: asset.id,
+    scope: "ASSET", type: data.type, reason: data.reason, description, amount: parseBrlInput(data.amount), quantity: 1,
+    created_by: user.id, status: "DRAFT",
+  }).select("id").single();
+  if (inserted.error || !inserted.data) return { error: "Não foi possível salvar o ajuste." };
+  const approved = await supabase.rpc("transition_adjustment", { p_adjustment_id: inserted.data.id, p_target: "APPROVED", p_reason: null });
+  if (approved.error) return { error: "O ajuste foi salvo como rascunho, mas não pôde ser programado. Use “Aprovar legado” na lista." };
+  revalidatePath("/ajustes"); revalidatePath("/cobrancas");
+  return { success: `Ajuste de ${datePtBr} salvo e programado para o BM de ${formatCompetence(competence)}.` };
+}
+
+export async function approveAdjustment(formData: FormData) {
+  const user = await getCurrentUser(); if (!user || !user.roles.some((role) => role === "ADMIN" || role === "TI_BILLING")) return;
+  const id = z.string().uuid().safeParse(formData.get("id")); if (!id.success) return;
+  const supabase = await createClient(); await supabase.rpc("transition_adjustment", { p_adjustment_id: id.data, p_target: "APPROVED", p_reason: null }); revalidatePath("/ajustes");
+}

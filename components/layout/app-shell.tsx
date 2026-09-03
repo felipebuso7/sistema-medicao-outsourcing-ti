@@ -1,0 +1,57 @@
+"use client";
+
+import Link from "next/link";
+import Image from "next/image";
+import { usePathname } from "next/navigation";
+import { BarChart3, Boxes, Building2, ChevronRight, CircleDollarSign, ClipboardCheck, FileSpreadsheet, LogOut, Settings, ShieldCheck } from "lucide-react";
+import { logout } from "@/app/auth/actions";
+import { cn } from "@/lib/utils";
+import type { UserContext } from "@/types/auth";
+
+const navigation = [
+  { label: "Dashboard", href: "/dashboard", icon: BarChart3 },
+  { label: "Inventário", href: "/inventario", icon: Boxes },
+  { label: "Cadastros", href: "/cadastros", icon: Building2 },
+  { label: "Comercial", href: "/precificacao", icon: CircleDollarSign },
+  { label: "Ajustes", href: "/ajustes", icon: CircleDollarSign },
+  { label: "Boletins de medição", href: "/cobrancas", icon: ClipboardCheck },
+  { label: "Fiscal", href: "/fiscal", icon: FileSpreadsheet },
+  { label: "Administração", href: "/administracao", icon: Settings },
+];
+
+export function AppShell({ user, children }: { user: UserContext | null; children: React.ReactNode }) {
+  const pathname = usePathname();
+  const current = [...navigation].sort((a, b) => b.href.length - a.href.length).find((item) => pathname.startsWith(item.href))?.label ?? "SERVICIA";
+  return (
+    <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
+      <aside className="hidden min-h-screen bg-[#0c2c3d] px-4 py-6 text-white lg:flex lg:flex-col">
+        <Link href="/dashboard" className="mb-8 block px-2 no-underline" aria-label="Servicia - Gestão de Outsourcing">
+          <span className="relative block h-11 w-[205px] overflow-hidden" aria-hidden="true">
+            <Image src="/images/servicia-facilities-logo.png" alt="" width={3508} height={2481} priority className="absolute left-[-47px] top-[-93px] h-auto w-[314px] max-w-none" />
+          </span>
+          <small className="mt-1 block w-[205px] text-center text-[10px] font-semibold tracking-[.16em] text-slate-300">GESTÃO DE OUTSOURCING</small>
+        </Link>
+        <nav aria-label="Navegação principal" className="space-y-1">
+          {navigation.map(({ label, href, icon: Icon }) => {
+            const active = pathname.startsWith(href);
+            return <Link key={href} href={href} className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-300 transition hover:bg-white/10 hover:text-white", active && "bg-white/10 font-semibold text-white ring-1 ring-white/10")}><Icon className="h-4 w-4" />{label}<ChevronRight className="ml-auto h-3.5 w-3.5 opacity-50" /></Link>;
+          })}
+        </nav>
+        <div className="mt-auto border-t border-white/10 pt-5">
+          <div className="mb-4 flex items-center gap-3 px-2">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-slate-200 text-xs font-bold text-[#0c2c3d]">{(user?.fullName ?? "CF").slice(0, 2).toUpperCase()}</span>
+            <span className="min-w-0"><strong className="block truncate text-xs">{user?.fullName ?? "Configuração"}</strong><small className="block truncate text-[10px] text-slate-400">{user?.roles.join(", ") || "Ambiente local"}</small></span>
+          </div>
+          {user ? <form action={logout}><button className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-white/10"><LogOut className="h-4 w-4" /> Sair</button></form> : null}
+        </div>
+      </aside>
+      <div className="min-w-0">
+        <header className="flex h-20 items-center justify-between border-b border-slate-200 bg-white px-5 md:px-8">
+          <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#ef762f]">SERVICIA</p><h1 className="mt-1 text-xl font-bold">{current}</h1></div>
+          <div className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"><ShieldCheck className="h-4 w-4" /> Ambiente protegido</div>
+        </header>
+        <main className="p-5 md:p-8">{children}</main>
+      </div>
+    </div>
+  );
+}
