@@ -20,7 +20,8 @@
     "db:seed": "prisma db seed",
     "measure": "tsx scripts/generate-measurement.ts",
     "sync:inventory": "tsx scripts/sync-inventory.ts",
-    "automation:dry-run": "tsx scripts/run-automation.ts --dry-run"
+    "automation:dry-run": "tsx scripts/run-automation.ts --dry-run",
+    "qa:production": "tsx scripts/qa-production-smoke.ts"
   },
   "dependencies": {
     "@prisma/client": "6.12.0",
