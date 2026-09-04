@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Download, FileSpreadsheet, Mail } from "lucide-react";
+import Link from "next/link";
 import { closeFiscalPeriod, createFiscalBatch, generateFiscalDocument, sendFiscalEmail } from "./actions";
 import { buildFiscalEmail } from "@/features/email/fiscal-email";
 import { formatBrl } from "@/features/pricing/domain/pricing";
@@ -12,23 +13,26 @@ type Batch = { id: string; batch_number: string; status: string; billing_count: 
 type Document = { id: string; version: number; sha256: string; size_bytes: number; created_at: string };
 type EmailLog = { id: string; to_addresses: string[]; status: string; provider: string; provider_message_id: string | null; sent_at: string | null };
 type Closure = { id: string; billing_count: number; closed_at: string };
+type BillingStatusRow = { status: string };
 
 export default async function FiscalPage({ searchParams }: { searchParams: Promise<{ competence?: string }> }) {
   const query = await searchParams;
   const competence = query.competence ?? currentCompetence();
   const [referenceYear, referenceMonth] = competence.split("-").map(Number);
-  let rows: FiscalRow[] = [], periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
+  let rows: FiscalRow[] = [], statusRows: BillingStatusRow[] = [], periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
 
   if (hasSupabaseEnvironment()) {
     const client = await createClient();
     const { data: period } = await client.from("billing_periods").select("id,status").eq("reference_year", referenceYear).eq("reference_month", referenceMonth).maybeSingle();
     if (period) {
       periodId = period.id; periodStatus = period.status;
-      const [bulletins, batches] = await Promise.all([
+      const [bulletins, allBillings, batches] = await Promise.all([
         client.from("billings").select("id,billing_number,final_amount,companies(name),billing_units(name),billing_items(count)").eq("billing_period_id", period.id).eq("status", "APPROVED").order("billing_number"),
+        client.from("billings").select("status").eq("billing_period_id", period.id).eq("is_active_version", true).neq("status", "CANCELLED"),
         client.from("fiscal_batches").select("id,batch_number,status,billing_count,asset_count,final_amount,snapshot_hash,created_at").eq("billing_period_id", period.id).neq("status", "CANCELLED").maybeSingle(),
       ]);
       rows = (bulletins.data ?? []) as unknown as FiscalRow[];
+      statusRows = (allBillings.data ?? []) as BillingStatusRow[];
       batch = batches.data;
       if (batch) {
         const [documents, logs, closures] = await Promise.all([
@@ -47,6 +51,8 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
   const assets = rows.reduce((sum, row) => sum + (row.billing_items?.[0]?.count ?? 0), 0);
   const email = batch ? buildFiscalEmail({ month: referenceMonth, year: referenceYear, assetCount: batch.asset_count, billingCount: batch.billing_count, finalAmount: Number(batch.final_amount) }) : null;
   const emailMode = (process.env.EMAIL_MODE ?? "dry-run").toLowerCase();
+  const statusCount = (status: string) => statusRows.filter(row => row.status === status).length;
+  const awaiting = statusRows.length - statusCount("APPROVED") - statusCount("INVOICED");
 
   return <div className="mx-auto max-w-7xl space-y-6">
     <section className="flex flex-wrap items-end justify-between gap-4">
@@ -55,6 +61,8 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
     </section>
 
     <section className="grid gap-4 sm:grid-cols-3">{[["Boletins aprovados", rows.length], ["Equipamentos", assets], ["Total geral", formatBrl(total)]].map(([label, value]) => <article className="rounded-xl border bg-white p-5" key={label}><span className="text-xs text-slate-500">{label}</span><strong className="mt-2 block text-2xl">{value}</strong></article>)}</section>
+
+    {periodId && !rows.length && statusRows.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h3 className="font-bold">O faturamento ainda não está liberado</h3><p className="mt-2">Há {statusRows.length} BM(s) nesta competência e {awaiting} ainda aguardando PDF, envio, correção ou o prazo de 72 horas após o último envio real.</p><div className="mt-3 flex flex-wrap gap-2 text-xs"><span className="rounded bg-white px-3 py-2">Calculados: {statusCount("CALCULATED")}</span><span className="rounded bg-white px-3 py-2">Prontos para envio: {statusCount("READY")}</span><span className="rounded bg-white px-3 py-2">Enviados/aguardando: {statusCount("SENT")}</span><span className="rounded bg-white px-3 py-2">Em correção: {statusCount("CONTESTED")}</span></div><Link href="/cobrancas/historico" className="mt-4 inline-block rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-xs font-bold text-white">Voltar aos BMs e continuar</Link></section> : null}
 
     {batch ? <section className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950">
       <div className="flex flex-wrap items-center justify-between gap-3"><span><strong>{batch.batch_number}</strong> · {batch.status} · {batch.billing_count} boletins · {batch.asset_count} ativos · {formatBrl(batch.final_amount)}</span><span className="font-mono text-[10px]">SHA-256 {batch.snapshot_hash.slice(0, 16)}…</span></div>
