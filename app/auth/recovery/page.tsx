@@ -9,14 +9,26 @@ export default function RecoverySessionPage() {
 
   useEffect(() => {
     const establishSession = async () => {
+      const query = new URLSearchParams(window.location.search);
       const fragment = new URLSearchParams(window.location.hash.slice(1));
+      const code = query.get("code");
       const accessToken = fragment.get("access_token");
       const refreshToken = fragment.get("refresh_token");
+      const supabase = createClient();
+      if (code) {
+        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+        if (exchangeError) {
+          setError("Não foi possível validar o código. Solicite um novo link neste mesmo navegador.");
+          return;
+        }
+        window.history.replaceState(null, "", "/auth/recovery");
+        window.location.replace("/definir-senha");
+        return;
+      }
       if (!accessToken || !refreshToken || !["recovery", "invite"].includes(fragment.get("type") ?? "")) {
         setError("Link de recuperação inválido ou incompleto.");
         return;
       }
-      const supabase = createClient();
       const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
       if (sessionError) {
         setError("Não foi possível validar o link. Gere uma nova recuperação.");

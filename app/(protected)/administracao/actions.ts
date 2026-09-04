@@ -48,3 +48,47 @@ export async function invitePlatformUser(_: AdminState, data: FormData): Promise
   if (logged.error) return { error: "Usuário convidado e perfil atribuído, mas o registro final de auditoria falhou. Não repita o convite; revise a auditoria." };
   return { success: "Convite aceito pelo serviço de autenticação. O usuário definirá a própria senha pelo link recebido. Confira também a pasta de spam." };
 }
+
+export async function sendUserPasswordReset(_: AdminState, data: FormData): Promise<AdminState> {
+  const actor = await getCurrentUser();
+  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  const parsed = z.object({ userId: z.string().uuid(), email: z.string().trim().email() }).safeParse({ userId: data.get("userId"), email: data.get("email") });
+  if (!parsed.success) return { error: "Usuário inválido. Atualize a página." };
+  const origin = process.env.APP_URL;
+  if (!origin?.startsWith("https://") && !origin?.startsWith("http://localhost")) return { error: "APP_URL inválida para recuperação." };
+  const admin = createAdminClient();
+  const target = await admin.auth.admin.getUserById(parsed.data.userId);
+  if (target.error || target.data.user.email?.toLowerCase() !== parsed.data.email.toLowerCase()) return { error: "Usuário não encontrado ou e-mail divergente." };
+  const requested = await admin.from("audit_logs").insert({ user_id: actor.id, action: "PASSWORD_RESET_REQUESTED_BY_ADMIN", entity_type: "profiles", entity_id: parsed.data.userId });
+  if (requested.error) return { error: "Não foi possível auditar a solicitação. Nenhum e-mail foi enviado." };
+  const client = await createClient();
+  const reset = await client.auth.resetPasswordForEmail(parsed.data.email, { redirectTo: `${new URL(origin).origin}/auth/recovery` });
+  if (reset.error) return { error: "O Supabase recusou o envio. Aguarde o limite de segurança e tente novamente." };
+  return { success: "E-mail de redefinição enviado. O link abrirá a tela para criar uma nova senha." };
+}
+
+export async function reviewAccessRequest(_: AdminState, data: FormData): Promise<AdminState> {
+  const actor = await getCurrentUser();
+  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  const parsed = z.object({ requestId: z.string().uuid(), decision: z.enum(["APPROVE", "REJECT"]), role: z.enum(APP_ROLES) }).safeParse({ requestId: data.get("requestId"), decision: data.get("decision"), role: data.get("role") });
+  if (!parsed.success) return { error: "Solicitação inválida. Atualize a página." };
+  const admin = createAdminClient();
+  const request = await admin.from("access_requests").select("id,full_name,email,status").eq("id", parsed.data.requestId).maybeSingle();
+  if (request.error || !request.data || request.data.status !== "PENDING") return { error: "Solicitação já analisada ou não encontrada." };
+  if (parsed.data.decision === "REJECT") {
+    const rejected = await admin.from("access_requests").update({ status: "REJECTED", reviewed_at: new Date().toISOString(), reviewed_by: actor.id }).eq("id", request.data.id).eq("status", "PENDING");
+    if (rejected.error) return { error: "Não foi possível rejeitar a solicitação." };
+    await admin.from("audit_logs").insert({ user_id: actor.id, action: "ACCESS_REQUEST_REJECTED", entity_type: "access_requests", entity_id: request.data.id });
+    revalidatePath("/administracao");
+    return { success: "Solicitação rejeitada. Nenhum usuário foi criado." };
+  }
+  const inviteData = new FormData();
+  inviteData.set("name", request.data.full_name); inviteData.set("email", request.data.email); inviteData.set("role", parsed.data.role);
+  const invited = await invitePlatformUser({}, inviteData);
+  if (!invited.success) return invited;
+  const approved = await admin.from("access_requests").update({ status: "APPROVED", requested_role: parsed.data.role, reviewed_at: new Date().toISOString(), reviewed_by: actor.id }).eq("id", request.data.id).eq("status", "PENDING");
+  if (approved.error) return { error: "Convite enviado, mas a solicitação não pôde ser encerrada. Não repita; revise os usuários." };
+  await admin.from("audit_logs").insert({ user_id: actor.id, action: "ACCESS_REQUEST_APPROVED", entity_type: "access_requests", entity_id: request.data.id, after_data: { role: parsed.data.role } });
+  revalidatePath("/administracao");
+  return { success: "Solicitação aprovada e convite enviado para definição da senha." };
+}

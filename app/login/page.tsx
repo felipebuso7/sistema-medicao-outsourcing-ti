@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { LoginForm } from "@/components/auth/login-form";
 import { PasswordResetForm } from "@/components/auth/password-reset-form";
+import { AccessRequestForm } from "@/components/auth/access-request-form";
 import { hasSupabaseEnvironment } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -23,7 +24,7 @@ export default async function LoginPage() {
         <p className="text-xs font-bold uppercase tracking-[.2em] text-[#ef762f]">Acesso seguro</p>
         <h1 className="mt-2 text-2xl font-bold">Entre na sua conta</h1>
         <p className="mb-7 mt-2 text-sm leading-6 text-slate-500">Use suas credenciais corporativas. O acesso é controlado por perfil e auditado.</p>
-        {configured ? <><LoginForm /><PasswordResetForm /></> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Configure as variáveis públicas do Supabase para habilitar a autenticação.</div>}
+        {configured ? <><LoginForm /><PasswordResetForm /><AccessRequestForm /></> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Configure as variáveis públicas do Supabase para habilitar a autenticação.</div>}
         <div className="mt-7 flex items-center gap-2 border-t border-slate-100 pt-5 text-xs text-slate-500"><ShieldCheck className="h-4 w-4" /> Sessão protegida pelo Supabase Auth</div>
       </section>
     </main>

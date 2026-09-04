@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useState } from "react";
-import { invitePlatformUser, saveBmTemplate, type AdminState } from "@/app/(protected)/administracao/actions";
+import { invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendUserPasswordReset, type AdminState } from "@/app/(protected)/administracao/actions";
 import { renderEmailTemplate, type EmailTemplate } from "@/features/email/template";
 import { APP_ROLES } from "@/types/auth";
 
@@ -19,6 +19,14 @@ export function InviteUserForm() {
     <p className="text-xs text-slate-500">TI_VIEWER: consulta · TI_BILLING: operação de BMs · FISCAL: faturamento · AUDITOR: auditoria · ADMIN: administração completa.</p>
     <button className={button} disabled={pending || Boolean(state.success)}>{pending ? "Enviando convite..." : "Enviar convite de acesso"}</button><Feedback state={state}/>
   </form>;
+}
+export function UserPasswordResetButton({ userId, email }: { userId: string; email: string }) {
+  const [state, action, pending] = useActionState(sendUserPasswordReset, {} as AdminState);
+  return <form action={action} className="min-w-44 space-y-1"><input type="hidden" name="userId" value={userId}/><input type="hidden" name="email" value={email}/><button className="text-xs font-bold text-[#0c2c3d] underline disabled:opacity-50" disabled={pending}>{pending ? "Enviando..." : "Redefinir senha"}</button><Feedback state={state}/></form>;
+}
+export function AccessRequestReview({ requestId }: { requestId: string }) {
+  const [state, action, pending] = useActionState(reviewAccessRequest, {} as AdminState);
+  return <form action={action} className="space-y-2"><input type="hidden" name="requestId" value={requestId}/><select name="role" defaultValue="TI_VIEWER" className={field}>{APP_ROLES.map(role => <option key={role}>{role}</option>)}</select><div className="flex gap-2"><button name="decision" value="APPROVE" disabled={pending} className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Aprovar e convidar</button><button name="decision" value="REJECT" disabled={pending} className="rounded border border-red-300 px-3 py-1.5 text-xs font-bold text-red-700 disabled:opacity-50">Rejeitar</button></div><Feedback state={state}/></form>;
 }
 export function BmTemplateForm({ template, version, available }: { template: EmailTemplate; version: number; available: boolean }) {
   const [state, action, pending] = useActionState(saveBmTemplate, {} as AdminState);
