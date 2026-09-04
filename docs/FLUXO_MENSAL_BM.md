@@ -14,7 +14,7 @@ Repetir nas próximas competências. Segunda via deve reutilizar o documento emi
 - Adaptador SMTP real implementado com TLS obrigatório quando não usa porta segura, autenticação, PDF anexo e identificador idempotente. Continua em `dry-run` até configurar e homologar remetente/credenciais; nenhum e-mail real foi enviado.
 - Menu unificado de boletins com entrada pelo histórico e ação de início do fechamento; Mudanças ocultado, módulo preservado.
 - Geração revalida o histórico e oferece link para ele; falha parcial orienta conferir os departamentos já concluídos. Conflito de unicidade só conta como existente se houver BM ativo confirmado para o escopo.
-- Contestação de BM enviado disponível com motivo registrado pela função de transição existente. Não recalcula valores e não envia e-mails.
+- “Pausar BM para correção” atua somente sobre o BM da obra/departamento contestado, registra o motivo e o retira do fluxo fiscal. Os demais BMs continuam normalmente. A pausa não recalcula valores e não envia e-mails.
 
 ## Pendências obrigatórias
 

@@ -18,8 +18,8 @@ function related<T>(value: Relation<T>): T | null { return Array.isArray(value) 
 function nextAction(status: string) {
   if (status === "CALCULATED") return "Gerar PDF e preparar envio";
   if (status === "READY") return "Enviar Boletim de Medição";
-  if (status === "SENT") return "Acompanhar prazo ou contestar";
-  if (status === "CONTESTED") return "Corrigir e recalcular BM";
+  if (status === "SENT") return "Acompanhar ou pausar para correção";
+  if (status === "CONTESTED") return "Corrigir BM pausado";
   if (status === "APPROVED") return "Disponível no Fiscal";
   if (status === "INVOICED") return "Consultar BM faturado";
   return "Abrir boletim";

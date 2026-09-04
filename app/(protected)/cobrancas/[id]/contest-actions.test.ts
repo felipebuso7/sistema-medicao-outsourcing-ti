@@ -19,7 +19,7 @@ describe("contestação do BM", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
   it("registra motivo pela transição protegida do banco e atualiza fiscal e histórico", async () => {
-    expect((await contestBilling({}, form())).success).toContain("Nenhum valor foi recalculado");
+    expect((await contestBilling({}, form())).success).toContain("Somente esta obra/departamento");
     expect(mocks.rpc).toHaveBeenCalledWith("transition_billing_status", expect.objectContaining({ p_target: "CONTESTED", p_reason: "Valor contestado pela obra" }));
     expect(mocks.revalidate).toHaveBeenCalledWith("/fiscal");
     expect(mocks.revalidate).toHaveBeenCalledWith("/cobrancas/historico");
