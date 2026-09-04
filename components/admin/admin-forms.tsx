@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useState } from "react";
-import { invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendUserPasswordReset, type AdminState } from "@/app/(protected)/administracao/actions";
+import { invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendEmailConfigurationTest, sendUserPasswordReset, type AdminState } from "@/app/(protected)/administracao/actions";
 import { renderEmailTemplate, type EmailTemplate } from "@/features/email/template";
 import { APP_ROLES } from "@/types/auth";
 
@@ -27,6 +27,10 @@ export function UserPasswordResetButton({ userId, email }: { userId: string; ema
 export function AccessRequestReview({ requestId }: { requestId: string }) {
   const [state, action, pending] = useActionState(reviewAccessRequest, {} as AdminState);
   return <form action={action} className="space-y-2"><input type="hidden" name="requestId" value={requestId}/><select name="role" defaultValue="TI_VIEWER" className={field}>{APP_ROLES.map(role => <option key={role}>{role}</option>)}</select><div className="flex gap-2"><button name="decision" value="APPROVE" disabled={pending} className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Aprovar e convidar</button><button name="decision" value="REJECT" disabled={pending} className="rounded border border-red-300 px-3 py-1.5 text-xs font-bold text-red-700 disabled:opacity-50">Rejeitar</button></div><Feedback state={state}/></form>;
+}
+export function EmailConfigurationTest({ ready }: { ready: boolean }) {
+  const [state, action, pending] = useActionState(sendEmailConfigurationTest, {} as AdminState);
+  return <form action={action} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="text-lg font-bold">Teste de envio real</h2><p className="text-sm text-slate-600">Envia uma mensagem sem anexo ao administrador e registra o resultado na auditoria. Não gera BM.</p><p className={`rounded-lg p-3 text-sm ${ready ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{ready ? "Configuração SMTP completa. Execute o teste antes do primeiro fechamento." : "Configuração incompleta: o sistema permanece em simulação e não entrega BMs."}</p><button className={button} disabled={pending || !ready}>{pending ? "Testando..." : "Enviar e-mail de teste"}</button><Feedback state={state}/></form>;
 }
 export function BmTemplateForm({ template, version, available }: { template: EmailTemplate; version: number; available: boolean }) {
   const [state, action, pending] = useActionState(saveBmTemplate, {} as AdminState);
