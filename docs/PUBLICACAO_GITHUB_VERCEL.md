@@ -6,7 +6,7 @@ Requisito confirmado: ao concluir o fluxo mensal, versionar no GitHub e publicar
 
 - O código está preparado para versionamento local; nenhum repositório remoto foi criado nesta etapa.
 - Não há publicação Vercel confirmada.
-- O provedor SMTP está implementado com TLS, autenticação, anexo e identificador idempotente. `EMAIL_MODE=dry-run` permanece como padrão; remetente/credenciais e entrega controlada ainda não foram homologados.
+- Os provedores SMTP e Resend API estão implementados com anexos e identificador idempotente. `EMAIL_MODE=dry-run` permanece como padrão até a homologação de uma credencial e de um domínio remetente.
 - As migrações de revisão, segunda via e fechamento fiscal estão preparadas e cobertas pelos testes locais, mas a aplicação delas no Supabase hospedado ainda precisa ser confirmada.
 
 ## 1. Preparar GitHub
@@ -32,7 +32,8 @@ Requisito confirmado: ao concluir o fluxo mensal, versionar no GitHub e publicar
 ## 3. Habilitar e-mails reais
 
 - Definir serviço e remetente; configurar segredo no ambiente do servidor, nunca no GitHub nem em mensagens.
-- Configurar `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` e `SMTP_FROM` somente no ambiente da Vercel; validar entrega controlada antes de mudar `EMAIL_MODE` para `smtp`.
+- Opção SMTP: configurar `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` e `SMTP_FROM` somente na Vercel; validar uma entrega controlada antes de mudar `EMAIL_MODE` para `smtp`.
+- Opção Resend API: verificar um domínio próprio, configurar `RESEND_API_KEY` com permissão apenas de envio e `RESEND_FROM`; depois mudar `EMAIL_MODE` para `resend` e executar o teste administrativo.
 - Validar domínio/remetente e configurações de autenticação de e-mail exigidas pelo serviço escolhido.
 - Homologar envio controlado com PDF, destinatários, CC/BCC, falhas, repetição de requisição, idempotência e falha de registro após aceitação pelo provedor.
 - Diferenciar aceitação pelo provedor de entrega efetiva; registrar rejeições/retornos conforme os recursos do serviço.

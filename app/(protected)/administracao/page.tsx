@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { loadBmTemplate } from "@/services/email/load-bm-template";
 import { AccessRequestReview, BmTemplateForm, EmailConfigurationTest, InviteUserForm, UserPasswordResetButton } from "@/components/admin/admin-forms";
+import { getEmailConfiguration } from "@/features/email/email-provider";
 
 export default async function AdministrationPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const actor = await getCurrentUser();
@@ -11,7 +12,7 @@ export default async function AdministrationPage({ searchParams }: { searchParam
   const params = await searchParams;
   const page = /^\d+$/.test(params.page ?? "") ? Math.max(1, Math.min(10000, Number(params.page))) : 1;
   const admin = createAdminClient();
-  const smtpReady = process.env.EMAIL_MODE?.toLowerCase() === "smtp" && ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "ADMIN_NOTIFICATION_EMAIL"].every(name => Boolean(process.env[name]?.trim()));
+  const emailConfiguration = getEmailConfiguration();
   const [users, config, accessRequests] = await Promise.all([
     admin.auth.admin.listUsers({ page, perPage: 50 }),
     loadBmTemplate(await createClient()),
@@ -24,7 +25,7 @@ export default async function AdministrationPage({ searchParams }: { searchParam
   ]) : [{ data: [], error: null }, { data: [], error: null }];
   return <div className="mx-auto max-w-7xl space-y-6">
     <header><h2 className="text-2xl font-bold">Administração</h2><p className="mt-2 text-sm text-slate-600">Acesso à plataforma e configuração da comunicação dos boletins.</p></header>
-    <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Envio de BMs: {smtpReady ? "SMTP configurado; execute o teste controlado abaixo" : "simulação, sem entrega de e-mail; faltam credenciais SMTP completas"}. Recuperação e convites utilizam o Supabase Auth separadamente e já estão ativos.</section>
+    <section className={`rounded-xl border p-4 text-sm ${emailConfiguration.ready ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>Envio de BMs: {emailConfiguration.ready ? `${emailConfiguration.provider} configurado; execute o teste controlado abaixo` : "simulação, sem entrega de e-mail; falta configurar um provedor real completo"}. Recuperação e convites utilizam o Supabase Auth separadamente e já estão ativos.</section>
     <section className="overflow-x-auto rounded-xl border bg-white p-5"><h2 className="mb-1 text-lg font-bold">Solicitações de acesso</h2><p className="mb-4 text-sm text-slate-600">Nenhuma solicitação cria usuário automaticamente. Escolha o perfil e aprove para enviar o convite.</p>
       {accessRequests.error ? <p role="alert" className="text-red-800">Não foi possível carregar as solicitações. Confirme a migração de acesso.</p> : accessRequests.data?.length ? <table className="w-full text-left text-sm"><thead><tr>{["Solicitante", "E-mail", "Solicitado em", "Decisão"].map(label => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{accessRequests.data.map(request => <tr className="border-t" key={request.id}><td className="p-3">{request.full_name}</td><td className="p-3">{request.email}</td><td className="p-3">{new Date(request.requested_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td><td className="p-3"><AccessRequestReview requestId={request.id}/></td></tr>)}</tbody></table> : <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">Nenhuma solicitação pendente.</p>}
     </section>
@@ -35,6 +36,6 @@ export default async function AdministrationPage({ searchParams }: { searchParam
       })}</tbody></table>}
       <div className="mt-4 flex gap-4 text-sm">{page > 1 && <Link className="underline" href={`/administracao?page=${page - 1}`}>Anterior</Link>}<span>Página {page}</span>{ids.length === 50 && <Link className="underline" href={`/administracao?page=${page + 1}`}>Próxima</Link>}</div>
     </section>
-    <div className="grid items-start gap-6 xl:grid-cols-2"><InviteUserForm/><EmailConfigurationTest ready={smtpReady}/><BmTemplateForm {...config}/></div>
+    <div className="grid items-start gap-6 xl:grid-cols-2"><InviteUserForm/><EmailConfigurationTest ready={emailConfiguration.ready} provider={emailConfiguration.provider}/><BmTemplateForm {...config}/></div>
   </div>;
 }

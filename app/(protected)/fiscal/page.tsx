@@ -7,6 +7,7 @@ import { formatBrl } from "@/features/pricing/domain/pricing";
 import { currentCompetence } from "@/lib/domain";
 import { hasSupabaseEnvironment } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { getEmailConfiguration } from "@/features/email/email-provider";
 
 type FiscalRow = { id: string; billing_number: string; final_amount: string | number; companies: unknown; billing_units: unknown; billing_items: Array<{ count: number }> };
 type Batch = { id: string; batch_number: string; status: string; billing_count: number; asset_count: number; final_amount: string | number; snapshot_hash: string; created_at: string };
@@ -50,7 +51,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
   const total = rows.reduce((sum, row) => sum + Number(row.final_amount), 0);
   const assets = rows.reduce((sum, row) => sum + (row.billing_items?.[0]?.count ?? 0), 0);
   const email = batch ? buildFiscalEmail({ month: referenceMonth, year: referenceYear, assetCount: batch.asset_count, billingCount: batch.billing_count, finalAmount: Number(batch.final_amount) }) : null;
-  const emailMode = (process.env.EMAIL_MODE ?? "dry-run").toLowerCase();
+  const emailConfiguration = getEmailConfiguration();
   const statusCount = (status: string) => statusRows.filter(row => row.status === status).length;
   const awaiting = statusRows.length - statusCount("APPROVED") - statusCount("INVOICED");
 
@@ -74,7 +75,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
 
     {batch?.status === "READY" && document && email ? <section className="rounded-xl border bg-white p-5">
       <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O XLSX atual será anexado e o comprovante ficará registrado.</p></div></header>
-      {emailMode !== "smtp" ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até o SMTP ser configurado.</p> : null}
+      {!emailConfiguration.ready ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até um provedor ser configurado e testado.</p> : <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>Envio real ativo:</strong> {emailConfiguration.provider}. Confira os destinatários antes de continuar.</p>}
       <form action={sendFiscalEmail} className="grid gap-4 md:grid-cols-2">
         <input type="hidden" name="batchId" value={batch.id}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/>
         <label className="grid gap-1 text-xs font-bold">Para<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="to" type="text" placeholder="fiscal@empresa.com.br" required/></label>

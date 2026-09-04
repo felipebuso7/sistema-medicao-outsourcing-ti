@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({sendMail:vi.fn(),createTransport:vi.fn()}));m.createTransport.mockReturnValue({sendMail:m.sendMail});
 vi.mock("nodemailer",()=>({default:{createTransport:m.createTransport}}));
-import {getEmailProvider,SmtpEmailProvider} from "./email-provider";
+import {getEmailConfiguration,getEmailProvider,ResendEmailProvider,SmtpEmailProvider} from "./email-provider";
 afterEach(()=>{vi.resetAllMocks();m.createTransport.mockReturnValue({sendMail:m.sendMail});vi.unstubAllEnvs()});
 const message={to:["destino@example.com"],cc:[],bcc:[],subject:"Boletim de Medição",text:"Segue documento.",attachments:[{filename:"BM.pdf",content:new Uint8Array([1,2]),contentType:"application/pdf"}],idempotencyKey:"10000000-0000-4000-8000-000000000001"};
 describe("provedor de e-mail",()=>{
@@ -11,4 +11,7 @@ describe("provedor de e-mail",()=>{
  it("envia PDF com identificador determinístico",async()=>{m.sendMail.mockResolvedValue({messageId:"provider-id",accepted:[message.to[0]],rejected:[]});const result=await new SmtpEmailProvider({sendMail:m.sendMail},"bm@example.com").send(message);expect(result).toMatchObject({provider:"smtp",messageId:"provider-id"});expect(m.sendMail).toHaveBeenCalledWith(expect.objectContaining({messageId:`<${message.idempotencyKey}@example.com>`,headers:{"X-Servicia-Idempotency-Key":message.idempotencyKey},attachments:[expect.objectContaining({filename:"BM.pdf"})]}))});
  it("permite notificação administrativa sem anexo",async()=>{m.sendMail.mockResolvedValue({messageId:"notification-id",accepted:[message.to[0]],rejected:[]});await expect(new SmtpEmailProvider({sendMail:m.sendMail},"bm@example.com").send({...message,attachments:[]})).resolves.toMatchObject({messageId:"notification-id"})});
  it("falha quando o SMTP rejeita destinatário",async()=>{m.sendMail.mockResolvedValue({messageId:"id",accepted:[],rejected:[message.to[0]]});await expect(new SmtpEmailProvider({sendMail:m.sendMail},"bm@example.com").send(message)).rejects.toThrow("não aceitou")});
+ it("informa o que falta na configuração da API",()=>{vi.stubEnv("EMAIL_MODE","resend");vi.stubEnv("RESEND_API_KEY","key");expect(getEmailConfiguration()).toMatchObject({provider:"Resend API",ready:false,missing:["RESEND_FROM","ADMIN_NOTIFICATION_EMAIL"]})});
+ it("envia pela API com anexo base64 e idempotência",async()=>{const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({id:"api-message-id"}),{status:200,headers:{"Content-Type":"application/json"}}));const result=await new ResendEmailProvider("api-key","Boletins <bm@example.com>",fetcher).send(message);expect(result).toMatchObject({provider:"resend",messageId:"api-message-id"});expect(fetcher).toHaveBeenCalledWith("https://api.resend.com/emails",expect.objectContaining({method:"POST",headers:expect.objectContaining({Authorization:"Bearer api-key","Idempotency-Key":message.idempotencyKey}),body:expect.stringContaining('"content":"AQI="')}))});
+ it("não considera erro HTTP como envio aceito",async()=>{const fetcher=vi.fn().mockResolvedValue(new Response("forbidden",{status:403}));await expect(new ResendEmailProvider("api-key","bm@example.com",fetcher).send(message)).rejects.toThrow("HTTP 403")});
 });

@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { APP_ROLES } from "@/types/auth";
 import { templateSchema } from "@/features/email/template";
-import { getEmailProvider } from "@/features/email/email-provider";
+import { getEmailConfiguration, getEmailProvider } from "@/features/email/email-provider";
 
 export type AdminState = { error?: string; success?: string; version?: number };
 export async function saveBmTemplate(_: AdminState, data: FormData): Promise<AdminState> {
@@ -99,13 +99,14 @@ export async function sendEmailConfigurationTest(_: AdminState): Promise<AdminSt
   void _;
   const actor = await getCurrentUser();
   if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
-  if ((process.env.EMAIL_MODE ?? "dry-run").toLowerCase() !== "smtp") return { error: "O envio real ainda está desativado. Configure EMAIL_MODE=smtp e as credenciais SMTP na Vercel." };
+  const configuration = getEmailConfiguration();
+  if (!configuration.ready) return { error: "O envio real ainda está desativado ou incompleto. Configure o provedor de e-mail na Vercel." };
   const recipient = process.env.ADMIN_NOTIFICATION_EMAIL?.trim();
   if (!recipient) return { error: "Configure ADMIN_NOTIFICATION_EMAIL na Vercel." };
   try {
-    const result = await getEmailProvider().send({ to: [recipient], cc: [], bcc: [], attachments: [], idempotencyKey: randomUUID(), subject: "Teste de e-mail — Gestão de Outsourcing", text: "O envio SMTP da Gestão de Outsourcing está funcionando. Este teste não gera nem altera Boletins de Medição." });
+    const result = await getEmailProvider().send({ to: [recipient], cc: [], bcc: [], attachments: [], idempotencyKey: randomUUID(), subject: "Teste de e-mail — Gestão de Outsourcing", text: `O envio por ${configuration.provider} da Gestão de Outsourcing está funcionando. Este teste não gera nem altera Boletins de Medição.` });
     const admin = createAdminClient();
     await admin.from("audit_logs").insert({ user_id: actor.id, action: "EMAIL_CONFIGURATION_TESTED", entity_type: "email_configuration", metadata: { provider: result.provider, message_id: result.messageId } });
-    return { success: "E-mail de teste aceito pelo servidor SMTP. Confirme o recebimento na caixa de entrada." };
-  } catch { return { error: "O teste SMTP falhou. Revise host, porta, TLS, usuário, senha de aplicativo e remetente." }; }
+    return { success: `E-mail de teste aceito por ${configuration.provider}. Confirme o recebimento na caixa de entrada.` };
+  } catch { return { error: `O teste por ${configuration.provider} falhou. Revise as credenciais e o remetente configurados.` }; }
 }

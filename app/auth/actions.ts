@@ -65,7 +65,7 @@ export async function requestPlatformAccess(_: LoginState, formData: FormData): 
   if (!inserted.error && inserted.data) {
     await admin.from("audit_logs").insert({ action: "ACCESS_REQUESTED", entity_type: "access_requests", entity_id: inserted.data.id, metadata: { channel: "LOGIN" } });
     const notificationEmail = process.env.ADMIN_NOTIFICATION_EMAIL?.trim();
-    if (notificationEmail && (process.env.EMAIL_MODE ?? "dry-run").toLowerCase() === "smtp") {
+    if (notificationEmail && (process.env.EMAIL_MODE ?? "dry-run").toLowerCase() !== "dry-run") {
       try {
         await getEmailProvider().send({
           to: [notificationEmail], cc: [], bcc: [], attachments: [], idempotencyKey: randomUUID(),

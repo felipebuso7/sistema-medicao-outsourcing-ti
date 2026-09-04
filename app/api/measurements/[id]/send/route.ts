@@ -17,7 +17,7 @@ export async function POST(_: Request, context: { params: Promise<{ id: string }
   const mode = process.env.EMAIL_MODE ?? "dry-run";
   if (mode !== "dry-run") {
     return NextResponse.json(
-      { error: "Envio real ainda não está habilitado. Configure um adaptador SMTP antes de alterar EMAIL_MODE." },
+      { error: "Esta rota legada aceita apenas simulação. Use o fluxo auditável do Boletim de Medição para o envio real." },
       { status: 501 }
     );
   }
