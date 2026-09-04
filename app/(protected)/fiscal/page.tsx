@@ -12,7 +12,7 @@ import { getEmailConfiguration } from "@/features/email/email-provider";
 type FiscalRow = { id: string; billing_number: string; final_amount: string | number; companies: unknown; billing_units: unknown; billing_items: Array<{ count: number }> };
 type Batch = { id: string; batch_number: string; status: string; billing_count: number; asset_count: number; final_amount: string | number; snapshot_hash: string; created_at: string };
 type Document = { id: string; version: number; sha256: string; size_bytes: number; created_at: string };
-type EmailLog = { id: string; to_addresses: string[]; status: string; provider: string; provider_message_id: string | null; sent_at: string | null };
+type EmailLog = { id: string; to_addresses: string[]; status: string; provider: string; provider_message_id: string | null; sent_at: string | null; delivery_status: string | null; delivery_event_at: string | null };
 type Closure = { id: string; billing_count: number; closed_at: string };
 type BillingStatusRow = { status: string };
 
@@ -38,7 +38,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
       if (batch) {
         const [documents, logs, closures] = await Promise.all([
           client.from("fiscal_documents").select("id,version,sha256,size_bytes,created_at").eq("fiscal_batch_id", batch.id).eq("document_type", "XLSX").eq("is_current", true).maybeSingle(),
-          client.from("fiscal_email_logs").select("id,to_addresses,status,provider,provider_message_id,sent_at").eq("fiscal_batch_id", batch.id).order("requested_at", { ascending: false }).limit(10),
+          client.from("fiscal_email_logs").select("id,to_addresses,status,provider,provider_message_id,sent_at,delivery_status,delivery_event_at").eq("fiscal_batch_id", batch.id).order("requested_at", { ascending: false }).limit(10),
           client.from("fiscal_period_closures").select("id,billing_count,closed_at").eq("fiscal_batch_id", batch.id).maybeSingle(),
         ]);
         document = documents.data;
@@ -93,8 +93,12 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
     </section> : null}
     {closure ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950"><strong>Competência encerrada com rastreabilidade.</strong><p className="mt-1 text-xs">{closure.billing_count} BM(s) marcados como faturados em {new Date(closure.closed_at).toLocaleString("pt-BR")}.</p></section> : periodStatus === "CLOSED" ? <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950"><strong>Competência encerrada.</strong></section> : null}
 
-    {emailLogs.length ? <section className="rounded-xl border bg-white p-5"><h3 className="mb-3 font-bold">Histórico de envio fiscal</h3><div className="space-y-2">{emailLogs.map((log) => <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 p-3 text-xs" key={log.id}><span><strong>{log.status}</strong> · {log.to_addresses.join(", ")} · {log.provider}</span><span>{log.sent_at ? new Date(log.sent_at).toLocaleString("pt-BR") : "Pendente"}</span></div>)}</div></section> : null}
+    {emailLogs.length ? <section className="rounded-xl border bg-white p-5"><h3 className="mb-3 font-bold">Histórico de envio fiscal</h3><div className="space-y-2">{emailLogs.map((log) => <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 p-3 text-xs" key={log.id}><span><strong>{log.status}</strong> · {log.to_addresses.join(", ")} · {log.provider}{log.delivery_status ? <span className="ml-2 rounded bg-blue-100 px-2 py-1 font-bold text-blue-900">{deliveryLabel(log.delivery_status)}</span> : null}</span><span>{log.delivery_event_at || log.sent_at ? new Date(log.delivery_event_at ?? log.sent_at!).toLocaleString("pt-BR") : "Pendente"}</span></div>)}</div></section> : null}
 
     <section className="overflow-hidden rounded-xl border bg-white"><header className="flex items-center justify-between border-b p-5"><span className="flex items-center gap-2 font-bold"><FileSpreadsheet className="h-5 w-5 text-emerald-700"/>Boletins de medição aprovados</span><a className="rounded-lg border px-3 py-2 text-xs font-bold" href={`/api/consolidated?competence=${competence}`}>Baixar CSV</a></header><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Boletim de medição", "Empresa", "Departamento", "Itens", "Total"].map((label) => <th className="px-5 py-3" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((row) => { const company = (row.companies as Array<{ name: string }>)[0], unit = (row.billing_units as Array<{ name: string }>)[0]; return <tr className="border-t" key={row.id}><td className="px-5 py-3 font-bold">{row.billing_number}</td><td className="px-5 py-3">{company?.name}</td><td className="px-5 py-3">{unit?.name}</td><td className="px-5 py-3">{row.billing_items?.[0]?.count ?? 0}</td><td className="px-5 py-3 font-bold">{formatBrl(row.final_amount)}</td></tr>; })}{!rows.length ? <tr><td className="px-5 py-10 text-center text-slate-500" colSpan={5}>Nenhum boletim de medição aprovado nesta competência.</td></tr> : null}</tbody></table></section>
   </div>;
+}
+
+function deliveryLabel(value: string) {
+  return ({ "email.sent": "Enviado", "email.delivered": "Entregue", "email.delivery_delayed": "Entrega atrasada", "email.bounced": "E-mail devolvido", "email.failed": "Falha na entrega", "email.complained": "Marcado como spam" } as Record<string, string>)[value] ?? value;
 }

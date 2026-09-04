@@ -34,6 +34,7 @@ Requisito confirmado: ao concluir o fluxo mensal, versionar no GitHub e publicar
 - Definir serviço e remetente; configurar segredo no ambiente do servidor, nunca no GitHub nem em mensagens.
 - Opção SMTP: configurar `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` e `SMTP_FROM` somente na Vercel; validar uma entrega controlada antes de mudar `EMAIL_MODE` para `smtp`.
 - Opção Resend API: verificar um domínio próprio, configurar `RESEND_API_KEY` com permissão apenas de envio e `RESEND_FROM`; depois mudar `EMAIL_MODE` para `resend` e executar o teste administrativo.
+- Para rastrear entrega e devoluções no Resend, cadastrar o endpoint `https://sistema-medicao-outsourcing-ti.vercel.app/api/webhooks/resend` para os eventos de e-mail e salvar o segredo de assinatura como `RESEND_WEBHOOK_SECRET` na Vercel. O endpoint valida a assinatura sobre o corpo bruto e rejeita replays pelo `svix-id`.
 - Validar domínio/remetente e configurações de autenticação de e-mail exigidas pelo serviço escolhido.
 - Homologar envio controlado com PDF, destinatários, CC/BCC, falhas, repetição de requisição, idempotência e falha de registro após aceitação pelo provedor.
 - Diferenciar aceitação pelo provedor de entrega efetiva; registrar rejeições/retornos conforme os recursos do serviço.
