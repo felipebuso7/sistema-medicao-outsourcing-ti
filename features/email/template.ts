@@ -17,7 +17,7 @@ export const templateSchema = z.object({
 
 export const DEFAULT_BM_TEMPLATE: EmailTemplate = {
   subject: "Outsourcing de TI | Boletim de Medição - {{departamento}} | Ref. {{competencia}}",
-  body: "Prezados,\n\nSegue o Boletim de Medição referente aos ativos de outsourcing de TI do departamento {{departamento}}, para conferência.\n\nValor total medido: {{total}}\n\n{{ajustes}}\n\nSolicitamos a conferência do documento anexo. Em caso de divergência, responda a este e-mail.\n\nAtenciosamente,\nGestão de Outsourcing de TI",
+  body: "Prezados,\n\nSegue o Boletim de Medição referente aos ativos de outsourcing de TI do departamento {{departamento}}, para conferência.\n\nValor total medido: {{total}}\n\n{{ajustes}}\n\nSolicitamos a conferência do documento anexo. Em caso de divergência, responda a este e-mail.\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA",
 };
 
 export function renderEmailTemplate(template: EmailTemplate, values: Partial<Record<typeof TEMPLATE_VARIABLES[number], string>>): EmailTemplate {

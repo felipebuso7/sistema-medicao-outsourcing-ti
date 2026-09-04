@@ -26,11 +26,14 @@ describe("Boletim de Medição PDF", () => {
     } finally { drawText.mockRestore(); }
   });
   it("gera resumo e detalhamento com metadados oficiais", async () => {
+    const drawImage = vi.spyOn(PDFPage.prototype, "drawImage");
     const bytes = await renderBillingPdf({ billingNumber: "BM-2026-08-0001", version: 1, companyName: "Servícia Teste", unitName: "Departamento de Medição", referenceYear: 2026, referenceMonth: 8, baseAmount: 179, debitsAmount: 0, creditsAmount: 0, discountAmount: 0, finalAmount: 179, calculationHash: "a".repeat(64), items: [{ employee: "Pessoa Teste", hostname: "NB-001", serial: "SERIAL-001", assetType: "Notebook", deliveryDate: "2026-08-01", billableDays: 31, periodDays: 31, monthlyPrice: 179, proportionalAmount: 179, adjustmentAmount: 0, finalAmount: 179 }] });
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBe(2);
     expect(pdf.getTitle()).toBe("Boletim de Medição BM-2026-08-0001");
     expect(pdf.getSubject()).toBe("Boletim de Medição de Outsourcing de TI");
     expect(pdf.getCreator()).toBe(BILLING_PDF_TEMPLATE_VERSION);
+    expect(drawImage).toHaveBeenCalledTimes(2);
+    drawImage.mockRestore();
   });
 });

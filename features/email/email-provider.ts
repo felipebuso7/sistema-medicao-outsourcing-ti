@@ -17,6 +17,18 @@ export type EmailConfiguration = { mode: EmailMode; provider: string; ready: boo
 
 type Transport = { sendMail(input: Record<string, unknown>): Promise<{ messageId?: string; accepted?: unknown[]; rejected?: unknown[] }> };
 type Fetcher = typeof fetch;
+export const SERVICIA_EMAIL_SIGNATURE = "GESTÃO DE OUTSOURCING | SERVICIA";
+
+export function ensureServiciaEmailSignature(text: string) {
+  return text.includes(SERVICIA_EMAIL_SIGNATURE) ? text : `${text.trimEnd()}\n\nAtenciosamente,\n${SERVICIA_EMAIL_SIGNATURE}`;
+}
+
+export function renderServiciaEmailHtml(text: string) {
+  const signed = ensureServiciaEmailSignature(text);
+  const escaped = signed.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const message = escaped.replace(new RegExp(`\\n*Atenciosamente,\\n${SERVICIA_EMAIL_SIGNATURE.replace("|", "\\|")}$`), "");
+  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0c2c3d;font-size:14px;line-height:1.55"><div style="white-space:pre-wrap">${message.trimEnd()}</div><div style="margin-top:28px;padding-top:16px;border-top:3px solid #ef762f"><strong style="font-size:20px;letter-spacing:.5px">servicia</strong><br><span style="font-size:11px;font-weight:700;letter-spacing:.8px">${SERVICIA_EMAIL_SIGNATURE}</span></div></div>`;
+}
 
 function assertRecipients(message: EmailMessage) {
   if (!message.to.length) throw new Error("Ao menos um destinatário principal é obrigatório.");
@@ -33,6 +45,7 @@ export class SmtpEmailProvider implements EmailProvider {
   constructor(private transport: Transport, private from: string) {}
   async send(message: EmailMessage): Promise<EmailResult> {
     assertRecipients(message);
+    const signedText = ensureServiciaEmailSignature(message.text);
     const domain = this.from.slice(this.from.lastIndexOf("@") + 1);
     const result = await this.transport.sendMail({
       from: this.from,
@@ -40,7 +53,8 @@ export class SmtpEmailProvider implements EmailProvider {
       cc: message.cc,
       bcc: message.bcc,
       subject: message.subject,
-      text: message.text,
+      text: signedText,
+      html: renderServiciaEmailHtml(signedText),
       attachments: message.attachments.map(attachment => ({ filename: attachment.filename, content: Buffer.from(attachment.content), contentType: attachment.contentType })),
       headers: { "X-Servicia-Idempotency-Key": message.idempotencyKey },
       messageId: `<${message.idempotencyKey}@${domain}>`,
@@ -55,6 +69,7 @@ export class ResendEmailProvider implements EmailProvider {
   constructor(private apiKey: string, private from: string, private fetcher: Fetcher = fetch) {}
   async send(message: EmailMessage): Promise<EmailResult> {
     assertRecipients(message);
+    const signedText = ensureServiciaEmailSignature(message.text);
     const response = await this.fetcher("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -68,7 +83,8 @@ export class ResendEmailProvider implements EmailProvider {
         cc: message.cc.length ? message.cc : undefined,
         bcc: message.bcc.length ? message.bcc : undefined,
         subject: message.subject,
-        text: message.text,
+        text: signedText,
+        html: renderServiciaEmailHtml(signedText),
         attachments: message.attachments.map(attachment => ({ filename: attachment.filename, content: Buffer.from(attachment.content).toString("base64") })),
       }),
       signal: AbortSignal.timeout(30_000),
