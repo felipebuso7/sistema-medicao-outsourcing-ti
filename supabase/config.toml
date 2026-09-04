@@ -18,9 +18,26 @@ port = 54323
 
 [auth]
 enabled = true
-site_url = "http://localhost:3000"
-additional_redirect_urls = ["http://127.0.0.1:3000/auth/callback"]
+site_url = "https://sistema-medicao-outsourcing-ti.vercel.app"
+additional_redirect_urls = [
+  "https://sistema-medicao-outsourcing-ti.vercel.app/auth/callback",
+  "https://sistema-medicao-outsourcing-ti.vercel.app/auth/recovery",
+  "http://localhost:3000/auth/callback",
+  "http://localhost:3000/auth/recovery",
+  "http://127.0.0.1:3000/auth/callback",
+  "http://127.0.0.1:3000/auth/recovery",
+]
 enable_signup = false
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+max_frequency = "1m"
+otp_length = 8
 
 [storage]
 enabled = true
