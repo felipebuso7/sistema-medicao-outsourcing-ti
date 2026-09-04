@@ -47,6 +47,12 @@ async function main() {
   };
   const admin = createClient(supabaseUrl, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const qa = createClient(supabaseUrl, publishableKey, { auth: { persistSession: true, autoRefreshToken: false, storage } });
+  for (const path of ["/", "/login"]) {
+    const response = await fetchFollowingInternalRedirects(path, "");
+    const body = await response.text();
+    if (response.status !== 200 || !body.includes("Entre na sua conta")) throw new Error(`${path} não exibiu o formulário público de login.`);
+    console.log(`PASS ${path} HTTP=200 PUBLIC_LOGIN`);
+  }
   for (const path of ["/api/dashboard", "/api/consolidated?competence=2026-09"]) {
     const response = await fetch(`${productionOrigin}${path}`, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
     if (response.status !== 401) throw new Error(`${path} deveria negar acesso sem login, mas respondeu HTTP ${response.status}.`);
