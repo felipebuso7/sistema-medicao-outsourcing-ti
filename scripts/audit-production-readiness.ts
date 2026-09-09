@@ -57,14 +57,18 @@ async function main() {
   const errorCounts = new Map<string, number>();
   for (const error of importErrors) errorCounts.set(error.error_code, (errorCounts.get(error.error_code) ?? 0) + 1);
   const billableUnits = units.data ?? [];
+  const billableUnitIds = new Set(billableUnits.map(unit => unit.id));
   const coveredUnits = new Set((contacts.data ?? []).map(contact => contact.billing_unit_id));
   const currentPolicies = (assetTypes.data ?? []).filter(type => ruleByType.has(type.id)).map(type => {
     const rule = ruleByType.get(type.id)!;
+    const billableAssets = activeAssets.filter(asset => asset.asset_type_id === type.id && asset.billing_unit_id && billableUnitIds.has(asset.billing_unit_id));
     return {
       type: type.display_name,
       charge: rule.billing_enabled,
       activeAssets: countsByType.get(type.id) ?? 0,
       activeAssetsWithoutDeliveryDate: missingDateByType.get(type.id) ?? 0,
+      activeAssetsInBillableDepartments: billableAssets.length,
+      billableAssetsWithoutDeliveryDate: billableAssets.filter(asset => !asset.delivered_at).length,
     };
   }).sort((a, b) => b.activeAssets - a.activeAssets || a.type.localeCompare(b.type));
 
