@@ -23,7 +23,7 @@ export type ExternalAsset = {
 
 export type NormalizedAsset = ExternalAsset & {
   externalKey: string;
-  externalKeyStrategy: "EXTERNAL_ID" | "SERIAL" | "PATRIMONY";
+  externalKeyStrategy: "EXTERNAL_ID" | "SERIAL" | "PATRIMONY" | "HOSTNAME";
   normalizedSourceType: string;
   sourceHash: string;
 };

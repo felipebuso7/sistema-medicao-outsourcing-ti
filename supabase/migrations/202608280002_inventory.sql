@@ -1,7 +1,7 @@
 begin;
 
 create type public.inventory_import_status as enum ('RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED');
-create type public.asset_key_strategy as enum ('EXTERNAL_ID', 'SERIAL', 'PATRIMONY');
+create type public.asset_key_strategy as enum ('EXTERNAL_ID', 'SERIAL', 'PATRIMONY', 'HOSTNAME');
 create type public.asset_change_type as enum ('CREATED', 'UPDATED', 'SEEN_UNCHANGED');
 
 create table public.inventory_imports (

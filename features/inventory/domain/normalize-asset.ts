@@ -31,6 +31,7 @@ export function buildExternalKey(asset: ExternalAsset) {
   if (asset.externalAssetId) return { externalKey: `id:${normalizeIdentifier(asset.externalAssetId)}`, externalKeyStrategy: "EXTERNAL_ID" as const };
   if (asset.serial) return { externalKey: `serial:${normalizeIdentifier(asset.serial)}`, externalKeyStrategy: "SERIAL" as const };
   if (asset.patrimony) return { externalKey: `patrimony:${normalizeIdentifier(asset.patrimony)}`, externalKeyStrategy: "PATRIMONY" as const };
+  if (asset.hostname) return { externalKey: `hostname:${normalizeIdentifier(asset.hostname)}`, externalKeyStrategy: "HOSTNAME" as const };
   throw new MissingStableAssetKeyError();
 }
 

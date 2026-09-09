@@ -17,8 +17,11 @@ describe("normalização de ativos", () => {
   it("usa serial antes de patrimônio", () => {
     expect(buildExternalKey(baseAsset)).toEqual({ externalKey: "serial:ABC 123", externalKeyStrategy: "SERIAL" });
   });
-  it("rejeita ativo sem chave estável", () => {
-    expect(() => buildExternalKey({ ...baseAsset, serial: null, patrimony: null })).toThrow(MissingStableAssetKeyError);
+  it("usa hostname como fallback quando os identificadores patrimoniais estão ausentes", () => {
+    expect(buildExternalKey({ ...baseAsset, serial: null, patrimony: null })).toEqual({ externalKey: "hostname:NB-01", externalKeyStrategy: "HOSTNAME" });
+  });
+  it("rejeita ativo sem nenhum identificador estável", () => {
+    expect(() => buildExternalKey({ ...baseAsset, hostname: null, serial: null, patrimony: null })).toThrow(MissingStableAssetKeyError);
   });
   it("produz hash determinístico e normaliza tipo", () => {
     const first = normalizeAsset(baseAsset);
