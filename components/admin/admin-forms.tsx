@@ -3,6 +3,7 @@ import { useActionState, useState } from "react";
 import { invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendEmailConfigurationTest, sendUserPasswordReset, type AdminState } from "@/app/(protected)/administracao/actions";
 import { renderEmailTemplate, type EmailTemplate } from "@/features/email/template";
 import { APP_ROLES } from "@/types/auth";
+import type { EmailConfiguration } from "@/features/email/email-provider";
 
 function Feedback({ state }: { state: AdminState }) {
   return <>{state.error && <p role="alert" className="text-sm text-red-800">{state.error}</p>}{state.success && <p role="status" className="text-sm text-emerald-800">{state.success}</p>}</>;
@@ -28,9 +29,11 @@ export function AccessRequestReview({ requestId }: { requestId: string }) {
   const [state, action, pending] = useActionState(reviewAccessRequest, {} as AdminState);
   return <form action={action} className="space-y-2"><input type="hidden" name="requestId" value={requestId}/><select name="role" defaultValue="TI_VIEWER" className={field}>{APP_ROLES.map(role => <option key={role}>{role}</option>)}</select><div className="flex gap-2"><button name="decision" value="APPROVE" disabled={pending} className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Aprovar e convidar</button><button name="decision" value="REJECT" disabled={pending} className="rounded border border-red-300 px-3 py-1.5 text-xs font-bold text-red-700 disabled:opacity-50">Rejeitar</button></div><Feedback state={state}/></form>;
 }
-export function EmailConfigurationTest({ ready, provider }: { ready: boolean; provider: string }) {
+export function EmailConfigurationTest({ configuration }: { configuration: EmailConfiguration }) {
   const [state, action, pending] = useActionState(sendEmailConfigurationTest, {} as AdminState);
-  return <form action={action} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="text-lg font-bold">Teste de envio real</h2><p className="text-sm text-slate-600">Envia uma mensagem sem anexo ao administrador e registra o resultado na auditoria. Não gera BM.</p><p className={`rounded-lg p-3 text-sm ${ready ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{ready ? `${provider} configurado. Execute o teste antes do primeiro fechamento.` : "Configuração incompleta: o sistema permanece em simulação e não entrega BMs."}</p><button className={button} disabled={pending || !ready}>{pending ? "Testando..." : "Enviar e-mail de teste"}</button><Feedback state={state}/></form>;
+  const { ready, provider, mode, missing } = configuration;
+  const requirement = mode === "resend" ? "RESEND_API_KEY, RESEND_FROM e ADMIN_NOTIFICATION_EMAIL" : "SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM e ADMIN_NOTIFICATION_EMAIL";
+  return <form action={action} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="text-lg font-bold">Envio real dos BMs</h2><p className="text-sm text-slate-600">As credenciais ficam somente nas variáveis criptografadas da Vercel; elas não são digitadas nem exibidas dentro do sistema.</p><p className={`rounded-lg p-3 text-sm ${ready ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{ready ? `${provider} configurado. Execute o teste antes do primeiro fechamento.` : mode === "dry-run" ? "Modo atual: simulação. Para ativar o envio real, defina EMAIL_MODE como smtp ou resend e publique novamente." : `Faltam: ${missing.join(", ")}.`}</p>{!ready ? <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong>Configuração exigida:</strong> {requirement}. Depois de salvar na Vercel, faça um novo deploy e volte aqui para testar. O botão só é habilitado quando o ambiente está pronto para um envio real.</div> : null}<button className={button} disabled={pending || !ready}>{pending ? "Testando..." : "Enviar e-mail de teste"}</button><Feedback state={state}/></form>;
 }
 export function BmTemplateForm({ template, version, available }: { template: EmailTemplate; version: number; available: boolean }) {
   const [state, action, pending] = useActionState(saveBmTemplate, {} as AdminState);
