@@ -12,6 +12,14 @@ import { getEmailProvider } from "@/features/email/email-provider";
 import { canReleaseToFiscal, fiscalReleaseAt } from "@/features/billing/domain/fiscal-eligibility";
 
 async function authorized() { const user=await getCurrentUser(); return user?.roles.some(role=>role==="ADMIN"||role==="TI_BILLING") ? user : null; }
+const cancelSchema=z.object({id:z.string().uuid(),reason:z.string().trim().min(3).max(500)});
+export async function cancelBilling(formData:FormData){
+  const user=await authorized();if(!user)throw new Error("Perfil sem permissão para excluir o BM.");
+  const parsed=cancelSchema.safeParse({id:formData.get("id"),reason:formData.get("reason")});if(!parsed.success)throw new Error("Informe um motivo de ao menos 3 caracteres.");
+  const client=await createClient();const result=await client.rpc("cancel_billing",{p_billing_id:parsed.data.id,p_reason:parsed.data.reason});
+  if(result.error)throw new Error("Não foi possível excluir este BM. BMs já faturados não podem ser excluídos.");
+  revalidatePath(`/cobrancas/${parsed.data.id}`);revalidatePath("/cobrancas/historico");revalidatePath("/fiscal");
+}
 export async function markBillingReady(formData:FormData){
   const user=await authorized();if(!user)return;const id=z.string().uuid().safeParse(formData.get("id"));if(!id.success)return;const client=await createClient();
   const document=await client.from("billing_documents").select("id").eq("billing_id",id.data).eq("is_current",true).maybeSingle();if(!document.data)throw new Error("Gere e revise o PDF antes de marcar o Boletim de Medição como pronto.");
@@ -27,14 +35,14 @@ export async function sendBillingEmail(formData:FormData){
   const user=await authorized();if(!user)return;
   const parsed=sendSchema.safeParse({id:formData.get("id"),idempotencyKey:formData.get("idempotencyKey"),to:formData.get("to"),cc:formData.get("cc")??"",bcc:formData.get("bcc")??"",subject:formData.get("subject"),body:formData.get("body")});if(!parsed.success)throw new Error("Revise destinatários, assunto e mensagem.");
   const to=addresses(parsed.data.to),cc=addresses(parsed.data.cc),bcc=addresses(parsed.data.bcc);const all=[...to,...cc,...bcc];if(!to.length||all.some(value=>!z.string().email().safeParse(value).success))throw new Error("Há um endereço de e-mail inválido.");
-  const admin=createAdminClient();const[{data:billing},{data:document},{data:priorLog}]=await Promise.all([admin.from("billings").select("billing_number,status,is_active_version").eq("id",parsed.data.id).maybeSingle(),admin.from("billing_documents").select("id,storage_path").eq("billing_id",parsed.data.id).eq("is_current",true).maybeSingle(),admin.from("email_logs").select("id,billing_id,status").eq("idempotency_key",parsed.data.idempotencyKey).maybeSingle()]);if(priorLog){if(priorLog.billing_id!==parsed.data.id)throw new Error("Chave de envio já utilizada.");revalidatePath(`/cobrancas/${parsed.data.id}`);return;}if(!billing||!["READY","SENT"].includes(billing.status)||!billing.is_active_version)throw new Error("O Boletim de Medição precisa estar pronto ou enviado e ser a versão ativa.");if(!document)throw new Error("Gere o PDF antes do envio.");
+  const admin=createAdminClient();const[{data:billing},{data:document},{data:priorLog}]=await Promise.all([admin.from("billings").select("billing_number,status,is_active_version").eq("id",parsed.data.id).maybeSingle(),admin.from("billing_documents").select("id,storage_path").eq("billing_id",parsed.data.id).eq("is_current",true).maybeSingle(),admin.from("email_logs").select("id,billing_id,status").eq("idempotency_key",parsed.data.idempotencyKey).maybeSingle()]);if(priorLog){if(priorLog.billing_id!==parsed.data.id)throw new Error("Chave de envio já utilizada.");revalidatePath(`/cobrancas/${parsed.data.id}`);return;}if(!billing||billing.status!=="READY"||!billing.is_active_version)throw new Error("Este BM já foi enviado, está em correção ou não está pronto para envio.");if(!document)throw new Error("Gere o PDF antes do envio.");
   const downloaded=await admin.storage.from("billing-documents").download(document.storage_path);if(downloaded.error||!downloaded.data)throw new Error("Não foi possível carregar o PDF.");const content=new Uint8Array(await downloaded.data.arrayBuffer());
   const result=await getEmailProvider().send({to,cc,bcc,subject:parsed.data.subject,text:parsed.data.body,attachments:[{filename:`${billing.billing_number}.pdf`,content,contentType:"application/pdf"}],idempotencyKey:parsed.data.idempotencyKey});
   if(result.provider==="dry-run"){
     const simulated=await admin.from("email_logs").insert({billing_id:parsed.data.id,idempotency_key:parsed.data.idempotencyKey,to_addresses:to,cc_addresses:cc,bcc_addresses:bcc,subject:parsed.data.subject,body_snapshot:parsed.data.body,attachment_document_id:document.id,status:"SUCCESS",provider:result.provider,provider_message_id:result.messageId,requested_by:user.id,sent_at:new Date().toISOString()});
     if(simulated.error)throw new Error("A simulação ocorreu, mas a evidência não pôde ser registrada.");
   }else{
-    const rpc=billing.status==="SENT"?"record_billing_resend_success":"record_billing_email_success";const recorded=await admin.rpc(rpc,{p_billing_id:parsed.data.id,p_idempotency_key:parsed.data.idempotencyKey,p_to:to,p_cc:cc,p_bcc:bcc,p_subject:parsed.data.subject,p_body:parsed.data.body,p_document_id:document.id,p_provider:result.provider,p_message_id:result.messageId,p_actor_id:user.id});if(recorded.error)throw new Error("O provedor confirmou, mas a evidência não pôde ser registrada. Não reenvie antes de verificar o log.");
+    const recorded=await admin.rpc("record_billing_email_success",{p_billing_id:parsed.data.id,p_idempotency_key:parsed.data.idempotencyKey,p_to:to,p_cc:cc,p_bcc:bcc,p_subject:parsed.data.subject,p_body:parsed.data.body,p_document_id:document.id,p_provider:result.provider,p_message_id:result.messageId,p_actor_id:user.id});if(recorded.error)throw new Error("O provedor confirmou, mas a evidência não pôde ser registrada. Não reenvie antes de verificar o log.");
   }
   revalidatePath(`/cobrancas/${parsed.data.id}`);revalidatePath("/cobrancas/historico");
 }

@@ -13,8 +13,8 @@ describe("prévia mensal por departamento", () => {
     const result = buildBillingPreview({ ...input, assets: [{ ...asset, deliveredAt: null }] });
     expect(result.issues).toContainEqual(expect.objectContaining({ code: "INVALID_DELIVERY_DATE", blocking: true }));
   });
-  it("não presume isenção para tipo sem política", () => {
-    expect(buildBillingPreview({ ...input, rules: new Map() }).issues).toContainEqual(expect.objectContaining({ code: "MISSING_PRICE", blocking: true }));
+  it("informa e desconsidera tipo sem política comercial", () => {
+    expect(buildBillingPreview({ ...input, rules: new Map() }).issues).toContainEqual(expect.objectContaining({ code: "MISSING_PRICE", blocking: false }));
   });
   it("exclui departamento não faturável mesmo sem data e preço", () => {
     expect(buildBillingPreview({ ...input, assets: [{ ...asset, billingUnitBillingEnabled: false, deliveredAt: null }], rules: new Map() })).toMatchObject({ charged: 0, issues: [], groups: [] });

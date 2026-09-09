@@ -2,7 +2,7 @@ import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PDFDocument, StandardFonts, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFImage, type PDFPage} from "pdf-lib";
 
-export const BILLING_PDF_TEMPLATE_VERSION = "boletim-medicao-pdf-v5";
+export const BILLING_PDF_TEMPLATE_VERSION = "boletim-medicao-pdf-v6";
 
 export type BillingPdfData = {
   billingNumber: string;
@@ -70,7 +70,7 @@ function drawSummary(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, b
   let y = 735;
   const meta = [
     ["EMPRESA", data.companyName], ["DEPARTAMENTO", data.unitName],
-    ["PERÍODO", `01/${mm}/${year} a ${lastDay}/${mm}/${year}`], ["VERSÃO", String(data.version)],
+    ["PERÍODO", `01/${mm}/${year} a ${lastDay}/${mm}/${year}`], ["DATA DA MEDIÇÃO", `${lastDay}/${mm}/${year}`], ["VERSÃO", String(data.version)],
   ];
   for (const [label, value] of meta) {
     page.drawText(label, {x: 42, y, size: 7, font: bold, color: orange});
@@ -138,8 +138,17 @@ function drawDetails(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, b
     tableBar(page, y, ["COLABORADOR", "HOSTNAME", "SERIAL", "TIPO", "ENTREGA", "DIAS", "MENSAL", "PROP.", "AJUSTES", "TOTAL"], xs, bold, 777);
     y -= 22;
   };
+  const ordered = [...data.items].sort((a, b) => a.assetType.localeCompare(b.assetType, "pt-BR") || (a.employee ?? "").localeCompare(b.employee ?? "", "pt-BR") || (a.serial ?? "").localeCompare(b.serial ?? "", "pt-BR"));
+  let previousType = "";
   newPage(0);
-  data.items.forEach((item, index) => {
+  ordered.forEach((item, index) => {
+    if (item.assetType !== previousType) {
+      if (y - 22 < 60 && y < 464) { footer(); newPage(index); }
+      page.drawRectangle({x: 28, y: y - 5, width: 784, height: 17, color: pale});
+      page.drawText(`TIPO DE ATIVO: ${fit(item.assetType, 100)}`, {x: 32, y, size: 8, font: bold, color: navy});
+      y -= 22;
+      previousType = item.assetType;
+    }
     const values = [item.employee ?? "-", item.hostname ?? "-", item.serial ?? "-", item.assetType, dateBr(item.deliveryDate), `${item.billableDays}/${item.periodDays}`, brl(item.monthlyPrice), brl(item.proportionalAmount), brl(item.adjustmentAmount), brl(item.finalAmount)];
     const cells = values.map((value, i) => wrapPdfText(value, widths[i], i === 9 ? bold : regular, 7));
     const lines = Math.max(...cells.map(cell => cell.length));

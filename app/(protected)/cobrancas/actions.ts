@@ -12,6 +12,21 @@ export async function prepareBillingPeriod(formData:FormData){
  const{error}=await client.from("billing_periods").upsert({reference_year:y,reference_month:m,start_date:start,end_date:end},{onConflict:"reference_year,reference_month",ignoreDuplicates:true});if(error)throw error;
  redirect(`/cobrancas?competencia=${competence}`);
 }
+
+export async function discardEmptyBillingPeriod(formData: FormData) {
+ const user=await getCurrentUser(); if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING")) throw new Error("Perfil sem permissão para excluir rascunhos.");
+ const competence=String(formData.get("competence")??""); if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) throw new Error("Competência inválida.");
+ const [reference_year,reference_month]=competence.split("-").map(Number); const admin=createAdminClient();
+ const {data:period,error:periodError}=await admin.from("billing_periods").select("id,status").eq("reference_year",reference_year).eq("reference_month",reference_month).maybeSingle();
+ if(periodError||!period) throw new Error("Rascunho não encontrado.");
+ if(period.status!=="OPEN") throw new Error("Somente fechamentos em rascunho podem ser excluídos.");
+ const {count,error:countError}=await admin.from("billings").select("id",{count:"exact",head:true}).eq("billing_period_id",period.id);
+ if(countError) throw new Error("Não foi possível conferir os boletins desta competência.");
+ if(count) throw new Error("Este fechamento já possui BMs gerados e não pode ser excluído como rascunho.");
+ const removed=await admin.from("billing_periods").delete().eq("id",period.id).eq("status","OPEN");
+ if(removed.error) throw new Error("Não foi possível excluir o rascunho do fechamento.");
+ revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar"); redirect("/cobrancas/historico");
+}
 export async function generateBillings(_:GenerateState,formData:FormData):Promise<GenerateState>{
  const user=await getCurrentUser();if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING"))return{error:"Perfil sem permissão para gerar boletins de medição."};const competence=String(formData.get("competence")??"");const masterKey=String(formData.get("idempotencyKey")??"");if(!/^[0-9a-f-]{36}$/i.test(masterKey))return{error:"Chave da operação inválida."};
  try{const client=await createClient();const loaded=await loadBillingPreview(client,competence);if(!loaded)return{error:"Competência não encontrada."};const blockers=loaded.preview.issues.filter(i=>i.blocking);if(blockers.length)return{error:`Geração bloqueada por ${blockers.length} pendência(s).`};if(!loaded.preview.groups.length)return{error:"Nenhum departamento faturável possui itens para esta competência."};const admin=createAdminClient();let generated=0,skipped=0;
