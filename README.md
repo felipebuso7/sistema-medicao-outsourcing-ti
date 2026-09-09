@@ -4,9 +4,9 @@ Aplicação corporativa para inventário, medição e faturamento auditável de 
 
 ## Estado atual
 
-Sprints 0 a 6 implementadas no nível da aplicação, incluindo geração transacional e snapshots financeiros. A homologação real depende de um projeto Supabase conectado.
+Sprints 0 a 6 implementadas, com Supabase conectado em produção, geração transacional, snapshots financeiros, PDF e rastreabilidade de envio.
 
-O protótipo Prisma/SQLite anterior permanece temporariamente no repositório apenas para preservar comportamento legado durante a migração. Ele não é a arquitetura de produção e será removido quando os módulos correspondentes forem substituídos e validados.
+O protótipo Prisma/SQLite foi removido após a migração dos últimos módulos utilizados. Supabase/PostgreSQL é a única fonte de dados da aplicação.
 
 ## Requisitos
 

@@ -58,6 +58,11 @@ async function main() {
     if (response.status !== 401) throw new Error(`${path} deveria negar acesso sem login, mas respondeu HTTP ${response.status}.`);
     console.log(`PASS ${path} HTTP=401 UNAUTHENTICATED`);
   }
+  for (const path of ["/api/units", "/api/measurements/legacy/pdf"]) {
+    const response = await fetch(`${productionOrigin}${path}`, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    if (response.status !== 404) throw new Error(`${path} deveria estar removido, mas respondeu HTTP ${response.status}.`);
+    console.log(`PASS ${path} HTTP=404 LEGACY_REMOVED`);
+  }
   const link = await admin.auth.admin.generateLink({ type: "magiclink", email });
   if (link.error || !link.data.properties?.hashed_token) throw new Error("Não foi possível iniciar a sessão de QA.");
   const verified = await qa.auth.verifyOtp({ type: "magiclink", token_hash: link.data.properties.hashed_token });

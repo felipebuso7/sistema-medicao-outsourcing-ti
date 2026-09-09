@@ -1,26 +1,25 @@
 # Arquitetura objetiva
 
-O MVP usa Next.js com TypeScript, rotas HTTP internas e Prisma. SQLite reduz o tempo de início local; a modelagem não usa recursos exclusivos dele, permitindo trocar o datasource por PostgreSQL.
+A aplicação usa Next.js com TypeScript e Supabase/PostgreSQL como fonte única de dados.
 
 ```text
 Interface web
-    -> rotas /api
-        -> serviço de medição
-            -> regras puras de domínio
-            -> Prisma
-        -> gerador PDF
-        -> adaptador de e-mail (dry-run)
-    -> SQLite local
+    -> Server Components e Server Actions
+    -> Route Handlers autenticados
+        -> serviços de inventário, boletim e fiscal
+        -> geradores PDF/XLSX
+        -> adaptadores de e-mail SMTP/Resend/dry-run
+    -> Supabase Auth + PostgreSQL + Storage
 ```
 
 O inventário deve entrar por uma interface `InventoryProvider`. Provedores futuros convertem a resposta externa em um DTO comum; nenhum deles deve alterar o sistema de origem.
 
 Decisões:
 
-- Valores monetários são inteiros em centavos.
-- Competência é uma string `AAAA-MM`.
-- Datas são persistidas em UTC.
-- A medição armazena itens e snapshot JSON.
-- O índice `competence + companyId + orgUnitId` garante idempotência.
-- O PDF é derivado do snapshot, não do cadastro atual.
-- E-mail real exige um adaptador explícito; mudar apenas uma flag não é suficiente.
+- O cálculo usa inteiros em centavos; snapshots financeiros são persistidos em `numeric(14,2)`.
+- Competência é identificada por ano e mês, com datas de início e término validadas no banco.
+- Datas e eventos são persistidos com regras explícitas de UTC/fuso.
+- Cada boletim preserva itens, preços, ajustes, destinatários e hash do cálculo.
+- Chaves de idempotência e índices parciais impedem duplicidade de operações ativas.
+- PDF e XLSX são derivados de snapshots, não do cadastro atual.
+- Autorização é aplicada no servidor e por RLS no PostgreSQL.

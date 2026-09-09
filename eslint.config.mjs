@@ -9,6 +9,5 @@ export default defineConfig([
     ".next/**",
     "node_modules/**",
     "types/database.generated.ts",
-    "components/measurement-console.tsx",
   ]),
 ]);
