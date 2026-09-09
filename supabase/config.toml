@@ -39,6 +39,10 @@ enable_confirmations = true
 max_frequency = "1m"
 otp_length = 8
 
+[auth.email.template.recovery]
+subject = "Código para redefinir sua senha — SERVICIA"
+content_path = "./supabase/templates/recovery.html"
+
 [storage]
 enabled = true
 file_size_limit = "50MiB"

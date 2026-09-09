@@ -21,6 +21,10 @@ const passwordSchema = z.object({
   password: z.string().min(8, "A senha deve possuir ao menos 8 caracteres."),
   confirmation: z.string(),
 }).refine((value) => value.password === value.confirmation, { path: ["confirmation"], message: "As senhas não coincidem." });
+const recoveryOtpSchema = z.object({
+  email: emailSchema,
+  token: z.string().trim().regex(/^\d{6,8}$/, "Informe o código numérico recebido por e-mail."),
+});
 
 export type LoginState = { error?: string };
 
@@ -79,6 +83,15 @@ export async function requestPlatformAccess(_: LoginState, formData: FormData): 
 }
 
 export type PasswordState = { error?: string; success?: string };
+export async function verifyPasswordRecoveryOtp(_: PasswordState, formData: FormData): Promise<PasswordState> {
+  const parsed = recoveryOtpSchema.safeParse({ email: formData.get("email"), token: formData.get("token") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.verifyOtp({ email: parsed.data.email.toLowerCase(), token: parsed.data.token, type: "recovery" });
+  if (error) return { error: "Código inválido ou expirado. Solicite uma nova redefinição de senha." };
+  redirect("/definir-senha");
+}
+
 export async function updatePassword(_: PasswordState, formData: FormData): Promise<PasswordState> {
   const parsed = passwordSchema.safeParse({ password: formData.get("password"), confirmation: formData.get("confirmation") });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
