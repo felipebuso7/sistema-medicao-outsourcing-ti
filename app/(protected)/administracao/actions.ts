@@ -108,5 +108,10 @@ export async function sendEmailConfigurationTest(_: AdminState): Promise<AdminSt
     const admin = createAdminClient();
     await admin.from("audit_logs").insert({ user_id: actor.id, action: "EMAIL_CONFIGURATION_TESTED", entity_type: "email_configuration", metadata: { provider: result.provider, message_id: result.messageId } });
     return { success: `E-mail de teste aceito por ${configuration.provider}. Confirme o recebimento na caixa de entrada.` };
-  } catch { return { error: `O teste por ${configuration.provider} falhou. Revise as credenciais e o remetente configurados.` }; }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "";
+    if (/auth|eauth|535|5\.7\./i.test(detail)) return { error: "O Outlook recusou a autenticação SMTP. A senha da conta funciona para entrar no Outlook, mas o envio SMTP exige uma senha de aplicativo ou a liberação de SMTP autenticado pela Microsoft." };
+    if (/timeout|etimedout|econn/i.test(detail)) return { error: "Não foi possível conectar ao servidor SMTP. Revise SMTP_HOST, SMTP_PORT e as regras de acesso do provedor." };
+    return { error: `O teste por ${configuration.provider} falhou. Revise as credenciais e o remetente configurados.` };
+  }
 }
