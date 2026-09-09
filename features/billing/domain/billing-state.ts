@@ -1,4 +1,4 @@
-export type BillingStatus="DRAFT"|"CALCULATED"|"READY"|"SENT"|"CONTESTED"|"APPROVED"|"INVOICED"|"CANCELLED";
-const transitions:Record<BillingStatus,BillingStatus[]>={DRAFT:["CALCULATED","CANCELLED"],CALCULATED:["READY","CANCELLED"],READY:["SENT","CANCELLED"],SENT:["APPROVED","CONTESTED","CANCELLED"],CONTESTED:["READY","CANCELLED"],APPROVED:["INVOICED","CANCELLED"],INVOICED:[],CANCELLED:[]};
+export type BillingStatus="DRAFT"|"CALCULATED"|"READY"|"SCHEDULED"|"SENT"|"CONTESTED"|"APPROVED"|"INVOICED"|"CANCELLED";
+const transitions:Record<BillingStatus,BillingStatus[]>={DRAFT:["CALCULATED","CANCELLED"],CALCULATED:["READY","CANCELLED"],READY:["SCHEDULED","SENT","CANCELLED"],SCHEDULED:["SENT","READY","CANCELLED"],SENT:["APPROVED","CONTESTED","CANCELLED"],CONTESTED:["READY","CANCELLED"],APPROVED:["INVOICED","CANCELLED"],INVOICED:[],CANCELLED:[]};
 export function canTransitionBilling(from:BillingStatus,to:BillingStatus){return transitions[from].includes(to)}
 export function formatBillingNumber(year:number,month:number,sequence:number){if(!Number.isInteger(year)||!Number.isInteger(month)||month<1||month>12||!Number.isInteger(sequence)||sequence<1)throw new Error("Parâmetros inválidos.");return`BM-${year}-${String(month).padStart(2,"0")}-${String(sequence).padStart(4,"0")}`}
