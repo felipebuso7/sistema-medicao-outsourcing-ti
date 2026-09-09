@@ -34,16 +34,19 @@ export async function importInventory(input: {
     const fetched = await input.provider.fetchAssets();
     const normalized: NormalizedAsset[] = [];
     const errors: ImportErrorInput[] = fetched.rejected.map(({ rowIndex, code, message }) => ({ row_index: rowIndex, error_code: code, message }));
-    const seenKeys = new Set<string>();
+    const seenAssets = new Map<string, NormalizedAsset>();
 
     fetched.assets.forEach((asset, index) => {
       try {
         const item = normalizeAsset(asset);
-        if (seenKeys.has(item.externalKey)) {
-          errors.push({ row_index: index, external_key: item.externalKey, error_code: "DUPLICATE_EXTERNAL_KEY", message: "Chave externa duplicada no mesmo payload." });
+        const previousItem = seenAssets.get(item.externalKey);
+        if (previousItem) {
+          if (previousItem.sourceHash !== item.sourceHash) {
+            errors.push({ row_index: index, external_key: item.externalKey, error_code: "DUPLICATE_EXTERNAL_KEY", message: "Chave externa repetida com dados divergentes no mesmo payload." });
+          }
           return;
         }
-        seenKeys.add(item.externalKey);
+        seenAssets.set(item.externalKey, item);
         normalized.push(item);
       } catch (error) {
         errors.push({ row_index: index, error_code: error instanceof MissingStableAssetKeyError ? "MISSING_STABLE_KEY" : "NORMALIZATION_ERROR", message: error instanceof MissingStableAssetKeyError ? error.message : "Falha ao normalizar o registro." });

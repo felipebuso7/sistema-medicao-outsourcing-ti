@@ -20,12 +20,19 @@ type ProviderOptions = {
   sleep?: Sleep;
 };
 
+function validDate(year: number, month: number, day: number) {
+  if (year < 2000 || year > 2100) return null;
+  const candidate = new Date(Date.UTC(year, month - 1, day));
+  if (candidate.getUTCFullYear() !== year || candidate.getUTCMonth() !== month - 1 || candidate.getUTCDate() !== day) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 function parseDate(value: string | null) {
   if (!value) return null;
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  if (iso) return validDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const brazilian = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
-  if (brazilian) return `${brazilian[3]}-${brazilian[2]}-${brazilian[1]}`;
+  if (brazilian) return validDate(Number(brazilian[3]), Number(brazilian[2]), Number(brazilian[1]));
   return null;
 }
 

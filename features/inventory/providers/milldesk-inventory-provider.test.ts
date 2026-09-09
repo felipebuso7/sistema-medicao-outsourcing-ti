@@ -22,4 +22,17 @@ describe("MilldeskInventoryProvider", () => {
     await expect(provider.fetchAssets()).rejects.toBeInstanceOf(InventoryProviderError);
     expect(fetchFn).toHaveBeenCalledOnce();
   });
+  it("descarta datas impossíveis ou fora da faixa operacional", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify([
+      { enabled: true, asset: "NB-01", type: "Notebook", serial: "S1", expiration_date: "31/02/2026" },
+      { enabled: true, asset: "NB-02", type: "Notebook", serial: "S2", expiration_date: "0202-05-28" },
+    ]), { status: 200 }));
+    const provider = new MilldeskInventoryProvider({ url: "https://example.test", fetchFn, sleep: async () => undefined });
+
+    const result = await provider.fetchAssets();
+
+    expect(result.assets).toHaveLength(2);
+    expect(result.assets[0]).toMatchObject({ deliveredAt: null, sourceExpirationDate: null });
+    expect(result.assets[1]).toMatchObject({ deliveredAt: null, sourceExpirationDate: null });
+  });
 });

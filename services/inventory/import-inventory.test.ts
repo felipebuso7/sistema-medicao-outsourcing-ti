@@ -42,4 +42,64 @@ describe("importInventory", () => {
     await expect(importInventory({ provider: brokenProvider, repository: repo, idempotencyKey: "key", requestedBy: "user" })).rejects.toThrow("secret detail");
     expect(repo.failImport).toHaveBeenCalledWith(expect.any(String), "Falha na consulta ou persistência do inventário.", expect.any(Number));
   });
+  it("ignora registros idênticos repetidos sem gerar falso erro", async () => {
+    const repo = repository();
+    const duplicatedProvider: InventoryProvider = {
+      name: "MILLDESK",
+      fetchAssets: vi.fn().mockResolvedValue({
+        receivedCount: 2,
+        durationMs: 10,
+        rejected: [],
+        assets: [providerAsset(), providerAsset()],
+      }),
+    };
+
+    const result = await importInventory({ provider: duplicatedProvider, repository: repo, idempotencyKey: "duplicate-identical", requestedBy: "user" });
+
+    expect(result).toMatchObject({ status: "SUCCEEDED", received: 2, errors: 0 });
+    expect(repo.applyAssets).toHaveBeenCalledWith(expect.any(String), [expect.objectContaining({ externalKey: "serial:S1" })]);
+    expect(repo.recordErrors).toHaveBeenCalledWith(expect.any(String), []);
+  });
+  it("registra como erro a mesma chave com dados divergentes", async () => {
+    const repo = repository();
+    const conflictingProvider: InventoryProvider = {
+      name: "MILLDESK",
+      fetchAssets: vi.fn().mockResolvedValue({
+        receivedCount: 2,
+        durationMs: 10,
+        rejected: [],
+        assets: [providerAsset(), providerAsset({ hostname: "NB-DIVERGENTE" })],
+      }),
+    };
+
+    const result = await importInventory({ provider: conflictingProvider, repository: repo, idempotencyKey: "duplicate-conflict", requestedBy: "user" });
+
+    expect(result).toMatchObject({ status: "PARTIAL", received: 2, errors: 1 });
+    expect(repo.recordErrors).toHaveBeenCalledWith(expect.any(String), [expect.objectContaining({ error_code: "DUPLICATE_EXTERNAL_KEY", external_key: "serial:S1" })]);
+  });
 });
+
+function providerAsset(overrides: Record<string, unknown> = {}) {
+  return {
+    enabled: true,
+    hostname: "NB-01",
+    sourceType: "Notebook",
+    description: null,
+    purchaseCost: null,
+    purchasedAt: null,
+    manufacturer: null,
+    model: null,
+    employeeName: null,
+    invoice: null,
+    patrimony: null,
+    guarantee: null,
+    sourceExpirationDate: null,
+    deliveredAt: null,
+    serial: "S1",
+    sourceCompanyName: null,
+    sourceDepartmentName: null,
+    supplier: null,
+    sourcePayload: {},
+    ...overrides,
+  };
+}
