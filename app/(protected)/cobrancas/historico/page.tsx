@@ -25,7 +25,9 @@ function nextAction(status: string) {
   return "Abrir boletim";
 }
 
-export default async function BillingHistoryPage() {
+export default async function BillingHistoryPage({ searchParams }: { searchParams: Promise<{ competencia?: string }> }) {
+  const params = await searchParams;
+  const competence = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.competencia ?? "") ? params.competencia! : null;
   const client = await createClient();
   const [{ data, error }, { data: periodData }] = await Promise.all([
     client.from("billings")
@@ -34,13 +36,22 @@ export default async function BillingHistoryPage() {
     client.from("billing_periods").select("id,reference_year,reference_month,status")
       .order("reference_year", { ascending: false }).order("reference_month", { ascending: false }).limit(12),
   ]);
-  const billings = (data ?? []) as unknown as Billing[];
+  const allBillings = (data ?? []) as unknown as Billing[];
+  const billings = competence ? allBillings.filter((billing) => {
+    const period = related(billing.billing_periods);
+    return `${period?.reference_year}-${String(period?.reference_month).padStart(2, "0")}` === competence;
+  }) : allBillings;
   const periods = (periodData ?? []) as Period[];
+  const statusCount = (status: string) => billings.filter((billing) => billing.status === status).length;
+  const pendingCount = statusCount("CALCULATED") + statusCount("READY");
+  const awaitingCount = statusCount("SENT");
+  const correctionCount = statusCount("CONTESTED");
+  const fiscalCount = statusCount("APPROVED");
   return <div className="mx-auto max-w-7xl space-y-6">
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div><p className="text-xs font-bold uppercase tracking-widest text-[#ef762f]">Boletim de medição</p>
-        <h2 className="mt-2 text-2xl font-bold">Boletins de medição</h2>
-        <p className="mt-1 text-sm text-slate-500">Últimos 100 boletins, com suas versões por competência, empresa e departamento.</p></div>
+        <h2 className="mt-2 text-2xl font-bold">{competence ? `Central do fechamento · ${competence.split("-").reverse().join("/")}` : "Boletins de medição"}</h2>
+        <p className="mt-1 text-sm text-slate-500">{competence ? "Acompanhe e execute a próxima ação de cada departamento." : "Últimos 100 boletins, com suas versões por competência, empresa e departamento."}</p></div>
       <Link href="/cobrancas/gerar" className="rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-sm font-bold text-white">Iniciar novo fechamento</Link>
     </header>
     <section className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
@@ -48,7 +59,8 @@ export default async function BillingHistoryPage() {
       <p className="mt-2">1. Iniciar e calcular · 2. Gerar e salvar · 3. Gerar PDF e enviar · 4. Corrigir e reenviar, se necessário · 5. Após 72 horas do último envio real, liberar para o Fiscal · 6. Enviar o consolidado e encerrar a competência.</p>
       <p className="mt-2 text-xs">Cada BM salvo permanece nesta tela. A segunda via e a correção reiniciam o prazo de 72 horas.</p>
     </section>
-    {periods.length ? <section className="rounded-xl border bg-white p-5"><h3 className="font-bold">Fechamentos iniciados</h3><div className="mt-3 flex flex-wrap gap-2">{periods.map(period => { const competence = `${period.reference_year}-${String(period.reference_month).padStart(2,"0")}`; const count = billings.filter(b => { const p = related(b.billing_periods); return p?.reference_year === period.reference_year && p?.reference_month === period.reference_month; }).length; return <Link key={period.id} href={`/cobrancas?competencia=${competence}`} className="rounded-lg border bg-slate-50 px-4 py-3 text-xs"><strong>{String(period.reference_month).padStart(2,"0")}/{period.reference_year}</strong><span className="ml-2 text-slate-500">{period.status} · {count} BM(s)</span><span className="ml-3 font-bold text-[#0c2c3d] underline">Continuar</span></Link>; })}</div></section> : null}
+    {competence ? <section className="rounded-xl border bg-white p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><h3 className="font-bold">Situação por departamento</h3><p className="mt-1 text-sm text-slate-500">Cada BM é independente: uma contestação pausa somente o departamento correspondente, sem bloquear os demais.</p></div><div className="flex flex-wrap gap-2"><Link href={`/cobrancas?competencia=${competence}`} className="rounded-lg border px-3 py-2 text-xs font-bold text-[#0c2c3d]">Voltar à prévia</Link>{fiscalCount ? <Link href={`/fiscal?competence=${competence}`} className="rounded-lg bg-[#0c2c3d] px-3 py-2 text-xs font-bold text-white">Abrir Fiscal ({fiscalCount})</Link> : null}</div></div><div className="mt-4 grid gap-3 sm:grid-cols-4">{[["Pendente de emissão/envio", pendingCount, "Gere o PDF e envie o BM."], ["Aguardando 72 horas", awaitingCount, "Pode pausar para correção se houver contestação."], ["Pausado para correção", correctionCount, "Recalcule e reenvie apenas este departamento."], ["Liberado ao Fiscal", fiscalCount, "Pronto para entrar no lote fiscal."]].map(([label, count, detail]) => <article className="rounded-lg border bg-slate-50 p-4" key={String(label)}><strong className="block text-2xl text-[#0c2c3d]">{count}</strong><span className="mt-1 block text-xs font-bold">{label}</span><p className="mt-1 text-xs text-slate-500">{detail}</p></article>)}</div>{!billings.length ? <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Ainda não há BMs salvos nesta competência. Volte à prévia, resolva as pendências bloqueadoras e use “Gerar BMs por departamento”.</p> : null}</section> : null}
+    {periods.length ? <section className="rounded-xl border bg-white p-5"><h3 className="font-bold">Fechamentos iniciados</h3><div className="mt-3 flex flex-wrap gap-2">{periods.map(period => { const periodCompetence = `${period.reference_year}-${String(period.reference_month).padStart(2,"0")}`; const count = allBillings.filter(b => { const p = related(b.billing_periods); return p?.reference_year === period.reference_year && p?.reference_month === period.reference_month; }).length; return <Link key={period.id} href={`/cobrancas/historico?competencia=${periodCompetence}`} className="rounded-lg border bg-slate-50 px-4 py-3 text-xs"><strong>{String(period.reference_month).padStart(2,"0")}/{period.reference_year}</strong><span className="ml-2 text-slate-500">{period.status} · {count} BM(s)</span><span className="ml-3 font-bold text-[#0c2c3d] underline">Abrir central</span></Link>; })}</div></section> : null}
     {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-900">Não foi possível consultar os boletins. Atualize a página para tentar novamente.</p> :
       <section className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full min-w-[1050px] text-left text-sm">
