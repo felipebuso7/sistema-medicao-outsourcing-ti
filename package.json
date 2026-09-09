@@ -16,7 +16,8 @@
     "db:types": "supabase gen types typescript --local > types/database.generated.ts",
     "sync:inventory": "tsx scripts/sync-inventory.ts",
     "qa:production": "tsx scripts/qa-production-smoke.ts",
-    "qa:email": "tsx scripts/qa-email-transport.ts"
+    "qa:email": "tsx scripts/qa-email-transport.ts",
+    "qa:readiness": "tsx scripts/audit-production-readiness.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.5",
