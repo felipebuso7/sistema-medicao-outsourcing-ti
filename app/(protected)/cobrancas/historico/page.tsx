@@ -3,6 +3,7 @@ import { billingStatusLabel } from "@/features/billing/domain/billing-status-lab
 import { formatBrl } from "@/features/pricing/domain/pricing";
 import { createClient } from "@/lib/supabase/server";
 import { DiscardPeriodButton } from "@/components/billing/discard-period-button";
+import { CancelBillingForm } from "@/components/billing/cancel-billing-form";
 
 type Relation<T> = T | T[] | null;
 type Billing = {
@@ -25,6 +26,7 @@ function nextAction(status: string) {
   if (status === "INVOICED") return "Consultar BM faturado";
   return "Abrir boletim";
 }
+const canDiscardBilling = (status: string) => ["CALCULATED", "READY", "SCHEDULED", "SENT", "CONTESTED"].includes(status);
 
 export default async function BillingHistoryPage({ searchParams }: { searchParams: Promise<{ competencia?: string }> }) {
   const params = await searchParams;
@@ -61,11 +63,11 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
       <p className="mt-2 text-xs">Cada BM salvo permanece nesta tela. A segunda via e a correção reiniciam o prazo de 72 horas.</p>
     </section>
     {competence ? <section className="rounded-xl border bg-white p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><h3 className="font-bold">Situação por departamento</h3><p className="mt-1 text-sm text-slate-500">Cada BM é independente: uma contestação pausa somente o departamento correspondente, sem bloquear os demais.</p></div><div className="flex flex-wrap gap-2"><Link href={`/cobrancas?competencia=${competence}`} className="rounded-lg border px-3 py-2 text-xs font-bold text-[#0c2c3d]">Voltar à prévia</Link>{fiscalCount ? <Link href={`/fiscal?competence=${competence}`} className="rounded-lg bg-[#0c2c3d] px-3 py-2 text-xs font-bold text-white">Abrir Fiscal ({fiscalCount})</Link> : null}</div></div><div className="mt-4 grid gap-3 sm:grid-cols-4">{[["Pendente de emissão/envio", pendingCount, "Gere o PDF e envie o BM."], ["Aguardando 72 horas", awaitingCount, "Pode pausar para correção se houver contestação."], ["Pausado para correção", correctionCount, "Recalcule e reenvie apenas este departamento."], ["Liberado ao Fiscal", fiscalCount, "Pronto para entrar no lote fiscal."]].map(([label, count, detail]) => <article className="rounded-lg border bg-slate-50 p-4" key={String(label)}><strong className="block text-2xl text-[#0c2c3d]">{count}</strong><span className="mt-1 block text-xs font-bold">{label}</span><p className="mt-1 text-xs text-slate-500">{detail}</p></article>)}</div>{!billings.length ? <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Ainda não há BMs salvos nesta competência. Volte à prévia, resolva as pendências bloqueadoras e use “Gerar BMs por departamento”.</p> : null}</section> : null}
-    {periods.length ? <section className="rounded-xl border bg-white p-5"><h3 className="font-bold">Fechamentos iniciados</h3><div className="mt-3 flex flex-wrap gap-2">{periods.map(period => { const periodCompetence = `${period.reference_year}-${String(period.reference_month).padStart(2,"0")}`; const count = allBillings.filter(b => { const p = related(b.billing_periods); return p?.reference_year === period.reference_year && p?.reference_month === period.reference_month; }).length; return <div key={period.id} className="flex items-center rounded-lg border bg-slate-50"><Link href={`/cobrancas/historico?competencia=${periodCompetence}`} className="px-4 py-3 text-xs"><strong>{String(period.reference_month).padStart(2,"0")}/{period.reference_year}</strong><span className="ml-2 text-slate-500">{period.status} · {count} BM(s)</span><span className="ml-3 font-bold text-[#0c2c3d] underline">Abrir central</span></Link><DiscardPeriodButton competence={periodCompetence} billingCount={count} status={period.status}/></div>; })}</div></section> : null}
+    {periods.length ? <section className="rounded-xl border bg-white p-5"><h3 className="font-bold">Fechamentos iniciados</h3><div className="mt-3 flex flex-wrap gap-2">{periods.map(period => { const periodCompetence = `${period.reference_year}-${String(period.reference_month).padStart(2,"0")}`; const periodBillings = allBillings.filter(b => { const p = related(b.billing_periods); return p?.reference_year === period.reference_year && p?.reference_month === period.reference_month; }); const count = periodBillings.length; const onlyBilling = periodBillings.length === 1 ? periodBillings[0] : null; return <div key={period.id} className="flex items-center rounded-lg border bg-slate-50"><Link href={`/cobrancas/historico?competencia=${periodCompetence}`} className="px-4 py-3 text-xs"><strong>{String(period.reference_month).padStart(2,"0")}/{period.reference_year}</strong><span className="ml-2 text-slate-500">{period.status} · {count} BM(s)</span><span className="ml-3 font-bold text-[#0c2c3d] underline">Abrir central</span></Link><DiscardPeriodButton competence={periodCompetence} billingCount={count} status={period.status}/>{onlyBilling ? <span className="mr-2"><CancelBillingForm id={onlyBilling.id} enabled={canDiscardBilling(onlyBilling.status)} compact defaultReason="BM descartado pelo usuário antes da conclusão do fechamento."/></span> : null}</div>; })}</div></section> : null}
     {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-red-900">Não foi possível consultar os boletins. Atualize a página para tentar novamente.</p> :
       <section className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full min-w-[1050px] text-left text-sm">
-          <thead className="bg-slate-50 text-xs text-slate-600"><tr>{["Número do BM", "Versão", "Competência", "Empresa", "Departamento", "Base", "Débitos", "Créditos/Desc.", "Total", "Status", "Próxima ação"].map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead>
+          <thead className="bg-slate-50 text-xs text-slate-600"><tr>{["Número do BM", "Versão", "Competência", "Empresa", "Departamento", "Base", "Débitos", "Créditos/Desc.", "Total", "Status", "Próxima ação", "Excluir"].map(label => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead>
           <tbody>{billings.map(billing => {
             const period = related(billing.billing_periods);
             return <tr key={billing.id} className="border-t">
@@ -80,8 +82,9 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
               <td className="px-4 py-3 font-bold">{formatBrl(Number(billing.final_amount))}</td>
               <td className="px-4 py-3">{billingStatusLabel(billing.status)}</td>
               <td className="px-4 py-3"><Link className="inline-block whitespace-nowrap rounded-lg bg-[#0c2c3d] px-3 py-2 text-xs font-bold text-white" href={billing.status === "APPROVED" ? "/fiscal" : `/cobrancas/${billing.id}`}>{nextAction(billing.status)}</Link></td>
+              <td className="px-4 py-3"><CancelBillingForm id={billing.id} enabled={canDiscardBilling(billing.status)} compact defaultReason="BM descartado pelo usuário antes da conclusão do fechamento."/></td>
             </tr>;
-          })}{!billings.length && <tr><td colSpan={11} className="p-8 text-center text-slate-500">Nenhum boletim de medição gerado.</td></tr>}</tbody>
+          })}{!billings.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">Nenhum boletim de medição gerado.</td></tr>}</tbody>
         </table>
       </section>}
   </div>;
