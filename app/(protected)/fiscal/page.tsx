@@ -20,7 +20,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
   const query = await searchParams;
   const competence = query.competence ?? currentCompetence();
   const [referenceYear, referenceMonth] = competence.split("-").map(Number);
-  let rows: FiscalRow[] = [], statusRows: BillingStatusRow[] = [], periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
+  let rows: FiscalRow[] = [], statusRows: BillingStatusRow[] = [], periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, pdfDocument: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
 
   if (hasSupabaseEnvironment()) {
     const client = await createClient();
@@ -36,12 +36,13 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
       statusRows = (allBillings.data ?? []) as BillingStatusRow[];
       batch = batches.data;
       if (batch) {
-        const [documents, logs, closures] = await Promise.all([
+        const [documents, pdfDocuments, logs, closures] = await Promise.all([
           client.from("fiscal_documents").select("id,version,sha256,size_bytes,created_at").eq("fiscal_batch_id", batch.id).eq("document_type", "XLSX").eq("is_current", true).maybeSingle(),
+          client.from("fiscal_documents").select("id,version,sha256,size_bytes,created_at").eq("fiscal_batch_id", batch.id).eq("document_type", "PDF").eq("is_current", true).maybeSingle(),
           client.from("fiscal_email_logs").select("id,to_addresses,status,provider,provider_message_id,sent_at,delivery_status,delivery_event_at").eq("fiscal_batch_id", batch.id).order("requested_at", { ascending: false }).limit(10),
           client.from("fiscal_period_closures").select("id,billing_count,closed_at").eq("fiscal_batch_id", batch.id).maybeSingle(),
         ]);
-        document = documents.data;
+        document = documents.data; pdfDocument = pdfDocuments.data;
         emailLogs = (logs.data ?? []) as EmailLog[];
         closure = closures.data;
       }
@@ -70,11 +71,12 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
       <div className="flex flex-wrap gap-2">
         {batch.status === "DRAFT" || batch.status === "READY" ? <form action={generateFiscalDocument}><input type="hidden" name="batchId" value={batch.id}/><button className="rounded-lg bg-[#0b334f] px-4 py-2 text-xs font-bold text-white">{document ? "Gerar nova versão XLSX" : "Gerar boletim de faturamento XLSX"}</button></form> : null}
         {document ? <a className="flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-xs font-bold" href={`/api/fiscal/${batch.id}/xlsx`}><Download className="h-4 w-4"/>Baixar XLSX v{document.version}</a> : null}
+        {pdfDocument ? <a className="flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-xs font-bold" href={`/api/fiscal/${batch.id}/pdf`}><Download className="h-4 w-4"/>Baixar PDF v{pdfDocument.version}</a> : null}
       </div>
     </section> : periodId && rows.length ? <form action={createFiscalBatch} className="flex items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50 p-5"><input type="hidden" name="periodId" value={periodId}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/><p className="text-sm text-blue-950"><strong>Criar lote fiscal imutável</strong><br/><span className="text-xs">Congela os boletins de medição aprovados e seus totais para faturamento.</span></p><button className="rounded-lg bg-[#0b334f] px-4 py-2.5 text-sm font-bold text-white">Criar lote</button></form> : null}
 
-    {batch?.status === "READY" && document && email ? <section className="rounded-xl border bg-white p-5">
-      <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O XLSX atual será anexado e o comprovante ficará registrado.</p></div></header>
+    {batch?.status === "READY" && document && pdfDocument && email ? <section className="rounded-xl border bg-white p-5">
+      <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O XLSX e o PDF consolidado atuais serão anexados e o comprovante ficará registrado.</p></div></header>
       {!emailConfiguration.ready ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até um provedor ser configurado e testado.</p> : <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>Envio real ativo:</strong> {emailConfiguration.provider}. Confira os destinatários antes de continuar.</p>}
       <form action={sendFiscalEmail} className="grid gap-4 md:grid-cols-2">
         <input type="hidden" name="batchId" value={batch.id}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/>
@@ -82,7 +84,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
         <label className="grid gap-1 text-xs font-bold">Cc<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="cc" type="text" placeholder="gestor@empresa.com.br"/></label>
         <label className="grid gap-1 text-xs font-bold md:col-span-2">Assunto<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="subject" defaultValue={email.subject} required/></label>
         <label className="grid gap-1 text-xs font-bold md:col-span-2">Mensagem<textarea className="min-h-52 rounded-lg border px-3 py-2 text-sm font-normal" name="body" defaultValue={email.body} required/></label>
-        <div className="md:col-span-2"><button className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white">Enviar ao fiscal com XLSX</button></div>
+        <div className="md:col-span-2"><button className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white">Enviar ao fiscal com XLSX e PDF</button></div>
       </form>
     </section> : null}
 

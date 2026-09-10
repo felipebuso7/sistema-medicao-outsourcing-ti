@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getEmailProvider } from "@/features/email/email-provider";
 import { renderFiscalXlsx } from "@/features/fiscal/render-fiscal-xlsx";
+import { renderFiscalPdf } from "@/features/fiscal/render-fiscal-pdf";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/services/auth/get-current-user";
 
@@ -37,7 +38,7 @@ export async function generateFiscalDocument(formData: FormData) {
   const parsed = batchSchema.safeParse({ batchId: formData.get("batchId") }); if (!parsed.success) return;
   const admin = createAdminClient();
   const [{ data: batch }, { data: items }] = await Promise.all([
-    admin.from("fiscal_batches").select("id,batch_number,status,billing_period_id,snapshot_hash").eq("id", parsed.data.batchId).maybeSingle(),
+    admin.from("fiscal_batches").select("id,batch_number,status,billing_period_id,snapshot_hash,final_amount,billing_count,asset_count").eq("id", parsed.data.batchId).maybeSingle(),
     admin.from("fiscal_batch_items").select("billing_number_snapshot,company_snapshot,billing_unit_snapshot,asset_count_snapshot,base_amount_snapshot,debits_amount_snapshot,credits_amount_snapshot,discount_amount_snapshot,final_amount_snapshot,calculation_hash_snapshot").eq("fiscal_batch_id", parsed.data.batchId).order("company_snapshot").order("billing_unit_snapshot"),
   ]);
   if (!batch || !["DRAFT", "READY"].includes(batch.status) || !items?.length) throw new Error("O lote fiscal não está disponível para geração.");
@@ -57,6 +58,13 @@ export async function generateFiscalDocument(formData: FormData) {
   if (upload.error && !upload.error.message.toLowerCase().includes("exist")) throw new Error("Não foi possível armazenar o XLSX fiscal.");
   const registered = await admin.rpc("register_fiscal_document", { p_batch_id: batch.id, p_document_type: "XLSX", p_storage_path: path, p_sha256: sha256, p_size_bytes: bytes.length, p_actor_id: user.id });
   if (registered.error) throw new Error("Não foi possível registrar o boletim de faturamento.");
+  const pdfBytes = await renderFiscalPdf({ batchNumber: batch.batch_number, referenceYear: period.reference_year, referenceMonth: period.reference_month, snapshotHash: batch.snapshot_hash, finalAmount: Number(batch.final_amount), billingCount: batch.billing_count, assetCount: batch.asset_count, items: items.map(item => ({ company: item.company_snapshot, billingUnit: item.billing_unit_snapshot, assetCount: item.asset_count_snapshot, finalAmount: Number(item.final_amount_snapshot) })) });
+  const pdfSha256 = createHash("sha256").update(pdfBytes).digest("hex");
+  const pdfPath = `${period.reference_year}/${String(period.reference_month).padStart(2, "0")}/${batch.id}/${pdfSha256}.pdf`;
+  const pdfUpload = await admin.storage.from("fiscal-documents").upload(pdfPath, pdfBytes, { contentType: "application/pdf", upsert: false });
+  if (pdfUpload.error && !pdfUpload.error.message.toLowerCase().includes("exist")) throw new Error("O XLSX foi gerado, mas não foi possível armazenar o PDF consolidado.");
+  const pdfRegistered = await admin.rpc("register_fiscal_document", { p_batch_id: batch.id, p_document_type: "PDF", p_storage_path: pdfPath, p_sha256: pdfSha256, p_size_bytes: pdfBytes.length, p_actor_id: user.id });
+  if (pdfRegistered.error) throw new Error("O XLSX foi gerado, mas o PDF consolidado não pôde ser registrado.");
   revalidatePath("/fiscal");
 }
 
@@ -67,19 +75,20 @@ export async function sendFiscalEmail(formData: FormData) {
   const to = addresses(parsed.data.to), cc = addresses(parsed.data.cc), all = [...to, ...cc];
   if (!to.length || all.some((value) => !z.string().email().safeParse(value).success)) throw new Error("Há um endereço de e-mail inválido.");
   const admin = createAdminClient();
-  const [{ data: batch }, { data: document }, { data: priorLog }] = await Promise.all([
+  const [{ data: batch }, { data: document }, { data: pdfDocument }, { data: priorLog }] = await Promise.all([
     admin.from("fiscal_batches").select("batch_number,status").eq("id", parsed.data.batchId).maybeSingle(),
     admin.from("fiscal_documents").select("id,storage_path").eq("fiscal_batch_id", parsed.data.batchId).eq("document_type", "XLSX").eq("is_current", true).maybeSingle(),
+    admin.from("fiscal_documents").select("storage_path").eq("fiscal_batch_id", parsed.data.batchId).eq("document_type", "PDF").eq("is_current", true).maybeSingle(),
     admin.from("fiscal_email_logs").select("id,fiscal_batch_id").eq("idempotency_key", parsed.data.idempotencyKey).maybeSingle(),
   ]);
   if (priorLog) { if (priorLog.fiscal_batch_id !== parsed.data.batchId) throw new Error("Chave de envio já utilizada."); revalidatePath("/fiscal"); return; }
   if (!batch || batch.status !== "READY") throw new Error("O lote fiscal precisa estar pronto para envio.");
-  if (!document) throw new Error("Gere o boletim de faturamento XLSX antes do envio.");
-  const downloaded = await admin.storage.from("fiscal-documents").download(document.storage_path);
-  if (downloaded.error || !downloaded.data) throw new Error("Não foi possível carregar o XLSX fiscal.");
+  if (!document || !pdfDocument) throw new Error("Gere o XLSX e o PDF consolidado antes do envio.");
+  const [downloaded, downloadedPdf] = await Promise.all([admin.storage.from("fiscal-documents").download(document.storage_path), admin.storage.from("fiscal-documents").download(pdfDocument.storage_path)]);
+  if (downloaded.error || !downloaded.data || downloadedPdf.error || !downloadedPdf.data) throw new Error("Não foi possível carregar os documentos fiscais.");
   const result = await getEmailProvider().send({
     to, cc, bcc: [], subject: parsed.data.subject, text: parsed.data.body,
-    attachments: [{ filename: `${batch.batch_number}.xlsx`, content: new Uint8Array(await downloaded.data.arrayBuffer()), contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }],
+    attachments: [{ filename: `${batch.batch_number}.xlsx`, content: new Uint8Array(await downloaded.data.arrayBuffer()), contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, { filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
     idempotencyKey: parsed.data.idempotencyKey,
   });
   if (result.provider === "dry-run") {
