@@ -53,14 +53,19 @@ export async function syncMilldeskStructure(): Promise<StructureSyncResult> {
   let assetsLinked = 0;
   for (const [companyKey, companyName] of companyNames) {
     const company = companyByName.get(companyKey); if (!company) continue;
-    const companyUpdate = await admin.from("assets").update({ company_id: company.id }).eq("source_company_name", companyName).is("company_id", null).select("id");
+    // Milldesk can move an existing asset to another company. Reconcile the
+    // current source value instead of only filling links that were empty.
+    const companyUpdate = await admin.from("assets").update({ company_id: company.id }).eq("source_company_name", companyName).or(`company_id.is.null,company_id.neq.${company.id}`).select("id");
     if (companyUpdate.error) throw companyUpdate.error;
     assetsLinked += companyUpdate.data?.length ?? 0;
   }
   for (const row of pairs.values()) {
     const company = companyByName.get(normalize(row.company)); if (!company) continue;
     const unit = unitByScope.get(`${company.id}:${normalize(row.unit)}`); if (!unit) continue;
-    const unitUpdate = await admin.from("assets").update({ billing_unit_id: unit.id }).eq("source_company_name", row.company).eq("source_department_name", row.unit).eq("company_id", company.id).is("billing_unit_id", null).select("id");
+    // The source department is authoritative for the current allocation.
+    // This also repairs assets that were transferred between departments in
+    // Milldesk, without changing any previously generated billing snapshot.
+    const unitUpdate = await admin.from("assets").update({ billing_unit_id: unit.id }).eq("source_company_name", row.company).eq("source_department_name", row.unit).eq("company_id", company.id).or(`billing_unit_id.is.null,billing_unit_id.neq.${unit.id}`).select("id");
     if (unitUpdate.error) throw unitUpdate.error;
     assetsLinked += unitUpdate.data?.length ?? 0;
   }

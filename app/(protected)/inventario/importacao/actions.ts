@@ -34,7 +34,7 @@ export async function runInventoryImport(_: ImportActionState, formData: FormDat
     revalidatePath("/inventario");
     revalidatePath("/inventario/importacao");
     revalidatePath("/cadastros");
-    return { success: `Sincronização concluída: ${result.inserted} novos, ${result.updated} atualizados, ${result.unchanged} inalterados e ${result.errors} erros. Estrutura: ${structure.companiesCreated} empresa(s), ${structure.unitsCreated} departamento(s) e ${structure.assetsLinked} vínculo(s) novos.` };
+    return { success: `Sincronização concluída: ${result.inserted} novos, ${result.updated} atualizados, ${result.unchanged} inalterados e ${result.errors} erros. Estrutura: ${structure.companiesCreated} empresa(s), ${structure.unitsCreated} departamento(s) e ${structure.assetsLinked} vínculo(s) criado(s) ou atualizado(s).` };
   } catch {
     return { error: "A importação falhou. Consulte o histórico antes de tentar novamente." };
   }
