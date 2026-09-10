@@ -14,11 +14,11 @@ export default async function AdjustmentsPage() {
   const configured = hasSupabaseEnvironment();
   if (configured) {
     const client = await createClient();
-    const [assetResult, adjustmentResult] = await Promise.all([
-      client.from("assets").select("id,hostname,serial,employee_name,manufacturer,model,companies(name),billing_units(name),asset_types(display_name)").eq("enabled", true).not("serial", "is", null).order("serial").limit(1000),
+    const [assetRows, adjustmentResult] = await Promise.all([
+      loadAllActiveAssets(client),
       client.from("billing_adjustments").select("id,type,reason,description,amount,status,created_at,billing_periods(reference_year,reference_month),assets(hostname,serial,employee_name)").order("created_at", { ascending: false }).limit(100),
     ]);
-    assets = ((assetResult.data ?? []) as unknown as AssetRow[]).flatMap((asset) => {
+    assets = assetRows.flatMap((asset) => {
       const company = related(asset.companies), unit = related(asset.billing_units), type = related(asset.asset_types);
       if (!asset.serial || !company || !unit) return [];
       return [{ id: asset.id, serial: asset.serial, hostname: asset.hostname, employeeName: asset.employee_name, companyName: company.name, billingUnitName: unit.name, assetTypeName: type?.display_name ?? "Equipamento", manufacturer: asset.manufacturer, model: asset.model }];
@@ -34,6 +34,18 @@ export default async function AdjustmentsPage() {
       return <tr className="border-t" key={adjustment.id}><td className="px-4 py-3">{eventDate ? dateBr(eventDate) : dateTimeBr(adjustment.created_at)}</td><td className="px-4 py-3">{String(period?.reference_month).padStart(2, "0")}/{period?.reference_year}</td><td className="px-4 py-3"><strong className="block">{asset?.serial ?? "Ajuste geral"}</strong><span className="text-slate-500">{asset?.hostname ?? "—"}</span></td><td className="px-4 py-3">{asset?.employee_name ?? "—"}</td><td className={`px-4 py-3 font-bold ${adjustment.type === "CREDIT" ? "text-emerald-700" : "text-orange-700"}`}>{adjustment.type === "CREDIT" ? "CRÉDITO" : "DÉBITO"}</td><td className="px-4 py-3">{adjustment.reason}</td><td className="px-4 py-3 font-bold">{formatBrl(adjustment.amount)}</td><td className="px-4 py-3">{statusLabel(adjustment.status)}</td><td className="px-4 py-3">{adjustment.status === "DRAFT" ? <form action={approveAdjustment}><input type="hidden" name="id" value={adjustment.id}/><button className="rounded border px-2 py-1 font-bold">Aprovar legado</button></form> : "—"}</td></tr>;
     }) : <tr><td colSpan={9} className="p-12 text-center text-slate-500">Nenhum ajuste registrado.</td></tr>}</tbody></table></section>
   </div>;
+}
+
+async function loadAllActiveAssets(client: Awaited<ReturnType<typeof createClient>>) {
+  const assets: AssetRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const result = await client.from("assets").select("id,hostname,serial,employee_name,manufacturer,model,companies(name),billing_units(name),asset_types(display_name)").eq("enabled", true).not("serial", "is", null).order("serial").order("id").range(from, from + 999);
+    if (result.error) break;
+    const page = (result.data ?? []) as unknown as AssetRow[];
+    assets.push(...page);
+    if (page.length < 1000) break;
+  }
+  return assets;
 }
 
 function dateBr(value: string) { const [year, month, day] = value.split("-"); return `${day}/${month}/${year}`; }

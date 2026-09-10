@@ -22,14 +22,17 @@ const field = "rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-no
 export function AdjustmentForm({ assets }: { assets: AdjustmentAsset[] }) {
   const [state, action, pending] = useActionState(createAdjustment, initial);
   const [serial, setSerial] = useState("");
-  const selected = useMemo(() => assets.find((asset) => asset.serial.localeCompare(serial.trim(), undefined, { sensitivity: "accent" }) === 0) ?? null, [assets, serial]);
+  const selected = useMemo(() => {
+    const query = serial.trim();
+    return assets.find((asset) => asset.serial.localeCompare(query, undefined, { sensitivity: "accent" }) === 0 || asset.hostname?.localeCompare(query, undefined, { sensitivity: "accent" }) === 0) ?? null;
+  }, [assets, serial]);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 
   return <form action={action} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
     <div className="grid gap-4 md:grid-cols-3">
       <label className="grid gap-1 text-xs font-bold text-slate-600">Data do ajuste<input className={field} name="adjustmentDate" type="date" defaultValue={today} required/></label>
-      <label className="grid gap-1 text-xs font-bold text-slate-600 md:col-span-2">Número de série do ativo<div className="flex items-center rounded-lg border border-slate-200 px-3 focus-within:border-[#ef762f]"><Search className="h-4 w-4 text-slate-400"/><input className="w-full px-2 py-2.5 text-sm outline-none" list="adjustment-serials" value={serial} onChange={(event) => setSerial(event.target.value)} placeholder="Digite ou selecione o serial" autoComplete="off" required/></div></label>
-      <datalist id="adjustment-serials">{assets.map((asset) => <option key={asset.id} value={asset.serial}>{asset.hostname ?? asset.assetTypeName} · {asset.companyName} · {asset.billingUnitName}</option>)}</datalist>
+      <label className="grid gap-1 text-xs font-bold text-slate-600 md:col-span-2">Número de série ou hostname do ativo<div className="flex items-center rounded-lg border border-slate-200 px-3 focus-within:border-[#ef762f]"><Search className="h-4 w-4 text-slate-400"/><input className="w-full px-2 py-2.5 text-sm outline-none" list="adjustment-assets" value={serial} onChange={(event) => setSerial(event.target.value)} placeholder="Digite ou selecione o serial ou hostname" autoComplete="off" required/></div></label>
+      <datalist id="adjustment-assets">{assets.flatMap((asset) => [<option key={`${asset.id}:serial`} value={asset.serial}>{asset.hostname ?? asset.assetTypeName} · {asset.companyName} · {asset.billingUnitName}</option>, ...(asset.hostname ? [<option key={`${asset.id}:hostname`} value={asset.hostname}>{asset.serial} · {asset.companyName} · {asset.billingUnitName}</option>] : [])])}</datalist>
       <input type="hidden" name="assetId" value={selected?.id ?? ""}/>
     </div>
 
