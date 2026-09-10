@@ -72,7 +72,7 @@ export async function syncCommercialStructure(): Promise<RegistryActionState> {
     revalidatePath("/cadastros"); revalidatePath("/inventario"); revalidatePath("/cobrancas");
     return { success: `${result.companiesCreated} empresa(s) e ${result.unitsCreated} departamento(s) criados; ${result.assetsLinked} vínculo(s) aplicados.` };
   } catch {
-    return { error: "Não foi possível relacionar a estrutura do Milldesk. Nenhum boletim de medição foi habilitado automaticamente." };
+    return { error: "A importação foi preservada, mas a reconciliação de empresa/departamento falhou. Nenhum boletim de medição foi habilitado automaticamente." };
   }
 }
 
