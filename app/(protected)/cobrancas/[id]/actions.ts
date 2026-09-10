@@ -31,6 +31,21 @@ export async function generateBillingPdf(formData:FormData){const user=await aut
 
 const sendSchema=z.object({id:z.string().uuid(),idempotencyKey:z.string().uuid(),to:z.string().min(3),cc:z.string(),bcc:z.string(),subject:z.string().trim().min(5).max(240),body:z.string().trim().min(20).max(10000)});
 const addresses=(value:string)=>value.split(/[,;\n]/).map(item=>item.trim().toLowerCase()).filter(Boolean);
+const scheduleSchema=sendSchema.extend({scheduledFor:z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)});
+function parseBrazilSchedule(value:string){return new Date(`${value}:00-03:00`);}
+
+export async function scheduleBillingEmail(formData:FormData){
+  const user=await authorized();if(!user)throw new Error("Perfil sem permissão para agendar o BM.");
+  const parsed=scheduleSchema.safeParse({id:formData.get("id"),idempotencyKey:formData.get("idempotencyKey"),to:formData.get("to"),cc:formData.get("cc")??"",bcc:formData.get("bcc")??"",subject:formData.get("subject"),body:formData.get("body"),scheduledFor:formData.get("scheduledFor")});
+  if(!parsed.success)throw new Error("Revise data, destinatários, assunto e mensagem do agendamento.");
+  const scheduledAt=parseBrazilSchedule(parsed.data.scheduledFor);if(Number.isNaN(scheduledAt.getTime())||scheduledAt.getTime()<=Date.now()+60_000)throw new Error("Escolha uma data e hora futura, com ao menos um minuto de antecedência.");
+  const to=addresses(parsed.data.to),cc=addresses(parsed.data.cc),bcc=addresses(parsed.data.bcc);const all=[...to,...cc,...bcc];if(!to.length||all.some(value=>!z.string().email().safeParse(value).success))throw new Error("Há um endereço de e-mail inválido.");
+  const admin=createAdminClient();const[{data:billing},{data:document}]=await Promise.all([admin.from("billings").select("status,is_active_version").eq("id",parsed.data.id).maybeSingle(),admin.from("billing_documents").select("id").eq("billing_id",parsed.data.id).eq("is_current",true).maybeSingle()]);
+  if(!billing||billing.status!=="READY"||!billing.is_active_version)throw new Error("Este BM não está pronto para agendamento.");if(!document)throw new Error("Gere o PDF antes de agendar o envio.");
+  const scheduled=await admin.rpc("schedule_billing_email",{p_billing_id:parsed.data.id,p_scheduled_for:scheduledAt.toISOString(),p_to:to,p_cc:cc,p_bcc:bcc,p_subject:parsed.data.subject,p_body:parsed.data.body,p_document_id:document.id,p_idempotency_key:parsed.data.idempotencyKey,p_actor_id:user.id});
+  if(scheduled.error)throw new Error("Não foi possível agendar o BM. Atualize a página e verifique se já existe um agendamento ativo.");
+  revalidatePath(`/cobrancas/${parsed.data.id}`);revalidatePath("/cobrancas/historico");
+}
 export async function sendBillingEmail(formData:FormData){
   const user=await authorized();if(!user)return;
   const parsed=sendSchema.safeParse({id:formData.get("id"),idempotencyKey:formData.get("idempotencyKey"),to:formData.get("to"),cc:formData.get("cc")??"",bcc:formData.get("bcc")??"",subject:formData.get("subject"),body:formData.get("body")});if(!parsed.success)throw new Error("Revise destinatários, assunto e mensagem.");
