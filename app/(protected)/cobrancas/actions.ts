@@ -27,6 +27,14 @@ export async function discardEmptyBillingPeriod(formData: FormData) {
  if(removed.error) throw new Error("Não foi possível excluir o rascunho do fechamento.");
  revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar"); redirect("/cobrancas/historico");
 }
+export async function discardBillingPeriod(formData: FormData) {
+ const user=await getCurrentUser(); if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING")) throw new Error("Perfil sem permissão para excluir fechamentos.");
+ const competence=String(formData.get("competence")??""); if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) throw new Error("Competência inválida.");
+ const [reference_year,reference_month]=competence.split("-").map(Number); const client=await createClient();
+ const discarded=await client.rpc("discard_billing_period",{p_reference_year:reference_year,p_reference_month:reference_month,p_reason:"Fechamento descartado pelo usuário antes da conclusão"});
+ if(discarded.error) throw new Error("Não foi possível excluir este fechamento. BMs liberados ao Fiscal ou faturados devem ser tratados individualmente.");
+ revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar"); redirect("/cobrancas/historico");
+}
 export async function generateBillings(_:GenerateState,formData:FormData):Promise<GenerateState>{
  const user=await getCurrentUser();if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING"))return{error:"Perfil sem permissão para gerar boletins de medição."};const competence=String(formData.get("competence")??"");const masterKey=String(formData.get("idempotencyKey")??"");if(!/^[0-9a-f-]{36}$/i.test(masterKey))return{error:"Chave da operação inválida."};
  try{const client=await createClient();const loaded=await loadBillingPreview(client,competence);if(!loaded)return{error:"Competência não encontrada."};const blockers=loaded.preview.issues.filter(i=>i.blocking);if(blockers.length)return{error:`Geração bloqueada por ${blockers.length} pendência(s).`};if(!loaded.preview.groups.length)return{error:"Nenhum departamento faturável possui itens para esta competência."};const admin=createAdminClient();let generated=0,skipped=0;
