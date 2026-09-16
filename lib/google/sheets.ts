@@ -1,0 +1,35 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { decryptGoogleRefreshToken, getGoogleOAuthConfig, isGoogleOAuthConfigured } from "@/lib/google/oauth";
+
+type BillingItem = { employee_snapshot:string|null; hostname_snapshot:string|null; serial_snapshot:string|null; asset_type_snapshot:string; manufacturer_snapshot:string|null; model_snapshot:string|null; patrimony_snapshot:string|null; delivery_date_snapshot:string; billable_days:number; monthly_price_snapshot:string|number; proportional_amount:string|number; final_amount:string|number };
+type Billing = { billing_number:string; companies:{name:string}|{name:string}[]|null; billing_units:{name:string}|{name:string}[]|null; billing_periods:{reference_year:number;reference_month:number}|{reference_year:number;reference_month:number}[]|null };
+const related=<T,>(value:T|T[]|null)=>Array.isArray(value)?value[0]:value;
+
+export async function isGoogleSheetsDeliveryReady(){
+  if(!isGoogleOAuthConfigured())return false;
+  const connection=await createAdminClient().from("google_oauth_connections").select("id").eq("provider","GOOGLE_WORKSPACE").maybeSingle();
+  return Boolean(connection.data);
+}
+
+async function accessToken(){
+  const admin=createAdminClient();const connection=await admin.from("google_oauth_connections").select("refresh_token_encrypted").eq("provider","GOOGLE_WORKSPACE").maybeSingle();
+  if(!connection.data)throw new Error("Conta Google ainda não conectada.");
+  const config=getGoogleOAuthConfig();const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,refresh_token:decryptGoogleRefreshToken(connection.data.refresh_token_encrypted),grant_type:"refresh_token"}),cache:"no-store"});const payload=await response.json() as {access_token?:string};if(!response.ok||!payload.access_token)throw new Error("Google recusou a atualização da conexão.");return payload.access_token;
+}
+async function googleFetch(url:string, token:string, init:RequestInit={}){const response=await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...init.headers},cache:"no-store"});if(!response.ok)throw new Error(`Google Sheets recusou a operação (HTTP ${response.status}).`);return response.json() as Promise<Record<string,unknown>>;}
+
+export async function createOrGetBillingGoogleSheet(input:{billingId:string;actorId:string;recipients:string[]}){
+  const admin=createAdminClient();const prior=await admin.from("billing_google_sheets").select("spreadsheet_url,spreadsheet_id").eq("billing_id",input.billingId).maybeSingle();
+  if(prior.data)return {url:prior.data.spreadsheet_url,id:prior.data.spreadsheet_id};
+  const [{data:billingRow},{data:items}]=await Promise.all([admin.from("billings").select("billing_number,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("id",input.billingId).maybeSingle(),admin.from("billing_items").select("employee_snapshot,hostname_snapshot,serial_snapshot,asset_type_snapshot,manufacturer_snapshot,model_snapshot,patrimony_snapshot,delivery_date_snapshot,billable_days,monthly_price_snapshot,proportional_amount,final_amount").eq("billing_id",input.billingId).order("employee_snapshot")]);
+  if(!billingRow||!items?.length)throw new Error("BM sem itens para gerar a planilha.");const billing=billingRow as Billing;const company=related(billing.companies)?.name??"Empresa";const unit=related(billing.billing_units)?.name??"Departamento";const period=related(billing.billing_periods);if(!period)throw new Error("BM sem competência.");const token=await accessToken();const title=`BM - ${company} - ${unit} - ${String(period.reference_month).padStart(2,"0")}-${period.reference_year}`;
+  const created=await googleFetch("https://sheets.googleapis.com/v4/spreadsheets",token,{method:"POST",body:JSON.stringify({properties:{title,locale:"pt_BR"},sheets:[{properties:{title:"Detalhamento"}}]})});const spreadsheetId=String(created.spreadsheetId);const url=String(created.spreadsheetUrl);
+  const headers=["Empresa","Departamento","Colaborador","Ativo","Serial","Patrimônio","Marca","Modelo","Valor integral","Valor proporcional","Data de entrega","Dias cobrados","Tipo de equipamento","Valor cobrado"];
+  const rows=(items as BillingItem[]).map(item=>[company,unit,item.employee_snapshot??"",item.hostname_snapshot??"",item.serial_snapshot??"",item.patrimony_snapshot??"",item.manufacturer_snapshot??"",item.model_snapshot??"",Number(item.monthly_price_snapshot),Number(item.proportional_amount),item.delivery_date_snapshot,item.billable_days,item.asset_type_snapshot,Number(item.final_amount)]);
+  const totalRow=["TOTAL","","","","","","","","",`=SUM(J3:J${rows.length+2})`,"","",`=${rows.length}`,`=SUM(N3:N${rows.length+2})`];
+  await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Detalhamento!A1:N${rows.length+3}?valueInputOption=USER_ENTERED`,token,{method:"PUT",body:JSON.stringify({values:[[title],headers,...rows,totalRow]})});
+  await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`,token,{method:"POST",body:JSON.stringify({requests:[{repeatCell:{range:{sheetId:0,startRowIndex:1,endRowIndex:2},cell:{userEnteredFormat:{backgroundColor:{red:.04,green:.2,blue:.31},textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}}}},fields:"userEnteredFormat(backgroundColor,textFormat)"}},{repeatCell:{range:{sheetId:0,startColumnIndex:8,endColumnIndex:10,startRowIndex:2},cell:{userEnteredFormat:{numberFormat:{type:"CURRENCY",pattern:"R$ #,##0.00"}}},fields:"userEnteredFormat.numberFormat"}},{repeatCell:{range:{sheetId:0,startColumnIndex:13,endColumnIndex:14,startRowIndex:2},cell:{userEnteredFormat:{numberFormat:{type:"CURRENCY",pattern:"R$ #,##0.00"}}},fields:"userEnteredFormat.numberFormat"}},{updateSheetProperties:{properties:{sheetId:0,gridProperties:{frozenRowCount:2}},fields:"gridProperties.frozenRowCount"}}]})});
+  for(const email of [...new Set(input.recipients.map(value=>value.trim().toLowerCase()).filter(Boolean))])await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions?sendNotificationEmail=false`,token,{method:"POST",body:JSON.stringify({type:"user",role:"reader",emailAddress:email})});
+  const saved=await admin.from("billing_google_sheets").insert({billing_id:input.billingId,spreadsheet_id:spreadsheetId,spreadsheet_url:url,title,created_by:input.actorId});if(saved.error)throw new Error("Planilha criada, mas não foi possível registrar o link no BM.");return {url,id:spreadsheetId};
+}
