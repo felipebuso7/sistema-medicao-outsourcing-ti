@@ -8,6 +8,7 @@ import { renderFiscalXlsx } from "@/features/fiscal/render-fiscal-xlsx";
 import { renderFiscalPdf } from "@/features/fiscal/render-fiscal-pdf";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/services/auth/get-current-user";
+import { createOrGetFiscalGoogleSheet } from "@/lib/google/fiscal-sheets";
 
 const createSchema = z.object({ periodId: z.string().uuid(), idempotencyKey: z.string().uuid() });
 const batchSchema = z.object({ batchId: z.string().uuid() });
@@ -86,16 +87,18 @@ export async function sendFiscalEmail(formData: FormData) {
   if (!document || !pdfDocument) throw new Error("Gere o XLSX e o PDF consolidado antes do envio.");
   const [downloaded, downloadedPdf] = await Promise.all([admin.storage.from("fiscal-documents").download(document.storage_path), admin.storage.from("fiscal-documents").download(pdfDocument.storage_path)]);
   if (downloaded.error || !downloaded.data || downloadedPdf.error || !downloadedPdf.data) throw new Error("Não foi possível carregar os documentos fiscais.");
+  const sheet = await createOrGetFiscalGoogleSheet({ batchId: parsed.data.batchId, actorId: user.id, recipients: [...to, ...cc] });
+  const body = `${parsed.data.body.trimEnd()}\n\nPlanilha consolidada do faturamento (somente leitura): ${sheet.url}`;
   const result = await getEmailProvider().send({
-    to, cc, bcc: [], subject: parsed.data.subject, text: parsed.data.body,
+    to, cc, bcc: [], subject: parsed.data.subject, text: body,
     attachments: [{ filename: `${batch.batch_number}.xlsx`, content: new Uint8Array(await downloaded.data.arrayBuffer()), contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, { filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
     idempotencyKey: parsed.data.idempotencyKey,
   });
   if (result.provider === "dry-run") {
-    const simulated = await admin.from("fiscal_email_logs").insert({ fiscal_batch_id: parsed.data.batchId, idempotency_key: parsed.data.idempotencyKey, to_addresses: to, cc_addresses: cc, subject: parsed.data.subject, body_snapshot: parsed.data.body, xlsx_document_id: document.id, status: "SUCCESS", provider: result.provider, provider_message_id: result.messageId, requested_by: user.id, sent_at: result.acceptedAt });
+    const simulated = await admin.from("fiscal_email_logs").insert({ fiscal_batch_id: parsed.data.batchId, idempotency_key: parsed.data.idempotencyKey, to_addresses: to, cc_addresses: cc, subject: parsed.data.subject, body_snapshot: body, xlsx_document_id: document.id, status: "SUCCESS", provider: result.provider, provider_message_id: result.messageId, requested_by: user.id, sent_at: result.acceptedAt });
     if (simulated.error) throw new Error("A simulação ocorreu, mas a evidência não pôde ser registrada.");
   } else {
-    const recorded = await admin.rpc("record_fiscal_email_success", { p_batch_id: parsed.data.batchId, p_idempotency_key: parsed.data.idempotencyKey, p_to: to, p_cc: cc, p_subject: parsed.data.subject, p_body: parsed.data.body, p_xlsx_document_id: document.id, p_provider: result.provider, p_message_id: result.messageId, p_actor_id: user.id });
+    const recorded = await admin.rpc("record_fiscal_email_success", { p_batch_id: parsed.data.batchId, p_idempotency_key: parsed.data.idempotencyKey, p_to: to, p_cc: cc, p_subject: parsed.data.subject, p_body: body, p_xlsx_document_id: document.id, p_provider: result.provider, p_message_id: result.messageId, p_actor_id: user.id });
     if (recorded.error) throw new Error("O provedor confirmou o envio, mas a evidência não pôde ser registrada. Verifique o log antes de reenviar.");
   }
   revalidatePath("/fiscal");
