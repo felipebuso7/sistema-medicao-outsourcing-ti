@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { Download, FileSpreadsheet, Mail } from "lucide-react";
 import Link from "next/link";
-import { closeFiscalPeriod, createFiscalBatch, generateFiscalDocument, sendFiscalEmail } from "./actions";
+import { closeFiscalPeriod, createFiscalBatch, generateFiscalDocument } from "./actions";
 import { buildFiscalEmail } from "@/features/email/fiscal-email";
 import { formatBrl } from "@/features/pricing/domain/pricing";
 import { currentCompetence } from "@/lib/domain";
+import { FiscalEmailForm } from "@/components/fiscal/fiscal-email-form";
 import { hasSupabaseEnvironment } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { getEmailConfiguration } from "@/features/email/email-provider";
@@ -78,14 +79,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
     {batch?.status === "READY" && document && pdfDocument && email ? <section className="rounded-xl border bg-white p-5">
       <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O PDF consolidado será anexado e o link da planilha Google, em modo leitura, seguirá no corpo do e-mail.</p></div></header>
       {!emailConfiguration.ready ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até um provedor ser configurado e testado.</p> : <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>Envio real ativo:</strong> {emailConfiguration.provider}. Confira os destinatários antes de continuar.</p>}
-      <form action={sendFiscalEmail} className="grid gap-4 md:grid-cols-2">
-        <input type="hidden" name="batchId" value={batch.id}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/>
-        <label className="grid gap-1 text-xs font-bold">Para<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="to" type="text" placeholder="fiscal@empresa.com.br" required/></label>
-        <label className="grid gap-1 text-xs font-bold">Cc<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="cc" type="text" placeholder="gestor@empresa.com.br"/></label>
-        <label className="grid gap-1 text-xs font-bold md:col-span-2">Assunto<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="subject" defaultValue={email.subject} required/></label>
-        <label className="grid gap-1 text-xs font-bold md:col-span-2">Mensagem<textarea className="min-h-52 rounded-lg border px-3 py-2 text-sm font-normal" name="body" defaultValue={email.body} required/></label>
-        <div className="md:col-span-2"><button className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white">Enviar ao fiscal com PDF e Google Sheets</button></div>
-      </form>
+      <FiscalEmailForm batchId={batch.id} idempotencyKey={randomUUID()} subject={email.subject} body={email.body}/>
     </section> : null}
 
     {batch?.status === "SENT" && !closure ? <section className="rounded-xl border border-blue-200 bg-blue-50 p-5">
