@@ -1,13 +1,9 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { googleAccessToken, googleFetch, shareGoogleReadOnly } from "@/lib/google/sheets";
+import { extractCostCenter, extractItem, extractModel, extractPatrimony, formatBrazilDate } from "@/lib/google/asset-field-format";
 
 const project = (value: string) => value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1]?.trim() ?? value;
-const costCenter = (value: string | null) => value?.match(/\bCC\.?\s*([^|]+)/i)?.[1]?.trim() ?? "";
-const patrimonyNumber = (value: string | null) => value?.match(/\bPatrim\.?\s*([^|]+)/i)?.[1]?.trim() ?? value ?? "";
-const itemCode = (value: string | null) => value?.match(/\bItem\s+([^|]+)/i)?.[1]?.trim() ?? "";
-const modelName = (value: string | null) => value?.split(/\s*-\s*Item\s+/i)[0]?.trim() ?? "";
-const dateFormula = (value: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 const currencyFormat = { type: "CURRENCY", pattern: "R$ #,##0.00" };
 
 type FiscalItem = {
@@ -46,7 +42,7 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
     const [company, projectCode] = key.split("\u0000");
     invoiceRows.push([`FILIAL: ${company}  |  PROJETO: ${projectCode}`], ["EMPRESA", "OBRA / DEPARTAMENTO", "CENTRO DE CUSTO", "ITEM", "VALOR UNITÁRIO", "TOTAL"]);
     const firstDataRow = invoiceRows.length + 1;
-    for (const item of group) invoiceRows.push([company, project(item.billing_unit_snapshot), costCenter(item.patrimony_snapshot) ? `CC ${costCenter(item.patrimony_snapshot)}` : "", itemCode(item.model_snapshot) ? `Item ${itemCode(item.model_snapshot)}` : "", Number(item.final_amount), Number(item.final_amount)]);
+    for (const item of group) invoiceRows.push([company, project(item.billing_unit_snapshot), extractCostCenter(item.patrimony_snapshot) ? `CC ${extractCostCenter(item.patrimony_snapshot)}` : "", extractItem(item.model_snapshot) ? `Item ${extractItem(item.model_snapshot)}` : "", Number(item.final_amount), Number(item.final_amount)]);
     const lastDataRow = invoiceRows.length;
     invoiceRows.push(["", "", "", "", "TOTAL PROJETO:", `=SUM(F${firstDataRow}:F${lastDataRow})`], []);
     subtotalRows.push(invoiceRows.length - 1);
@@ -55,7 +51,7 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Faturamento!A1:F${invoiceRows.length}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: invoiceRows }) });
 
   const detailHeaders = ["Filial", "Projeto", "Centro de custo", "Item", "Patrimônio", "Marca", "Modelo", "Colaborador", "Ativo", "Serial", "Data de entrega", "Dias cobrados", "Valor integral", "Valor proporcional", "Valor cobrado"];
-  const detailRows = items.map(item => [item.company_snapshot, project(item.billing_unit_snapshot), costCenter(item.patrimony_snapshot), itemCode(item.model_snapshot), patrimonyNumber(item.patrimony_snapshot), item.manufacturer_snapshot ?? "", modelName(item.model_snapshot), item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", dateFormula(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)]);
+  const detailRows = items.map(item => [item.company_snapshot, project(item.billing_unit_snapshot), extractCostCenter(item.patrimony_snapshot), extractItem(item.model_snapshot), extractPatrimony(item.patrimony_snapshot), item.manufacturer_snapshot ?? "", extractModel(item.model_snapshot), item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", formatBrazilDate(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)]);
   const detailEnd = detailRows.length + 2;
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Detalhamento!A1:O${detailEnd + 1}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: [[title], detailHeaders, ...detailRows, ["TOTAL", "", "", "", "", "", "", "", "", "", "", `=SUM(L3:L${detailEnd})`, `=SUM(M3:M${detailEnd})`, `=SUM(N3:N${detailEnd})`, `=SUM(O3:O${detailEnd})`]] }) });
 
