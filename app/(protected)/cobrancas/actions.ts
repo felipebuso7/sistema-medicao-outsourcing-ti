@@ -1,6 +1,5 @@
 "use server";
 import {createHash} from "node:crypto";import {revalidatePath} from "next/cache";
-import {redirect} from "next/navigation";
 import {createAdminClient} from "@/lib/supabase/admin";import {createClient} from "@/lib/supabase/server";import {getCurrentUser} from "@/services/auth/get-current-user";import {loadBillingPreview} from "@/services/billing/load-billing-preview";
 export type GenerateState={success?:string;error?:string};
 function derivedUuid(seed:string){const h=createHash("sha256").update(seed).digest("hex").slice(0,32).split("");h[12]="4";h[16]=((parseInt(h[16],16)&3)|8).toString(16);return`${h.slice(0,8).join("")}-${h.slice(8,12).join("")}-${h.slice(12,16).join("")}-${h.slice(16,20).join("")}-${h.slice(20).join("")}`}
@@ -25,7 +24,7 @@ export async function discardEmptyBillingPeriod(formData: FormData) {
  if(count) throw new Error("Este fechamento já possui BMs gerados e não pode ser excluído como rascunho.");
  const removed=await admin.from("billing_periods").delete().eq("id",period.id).eq("status","OPEN");
  if(removed.error) throw new Error("Não foi possível excluir o rascunho do fechamento.");
- revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar"); redirect("/cobrancas/historico");
+ revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar");
 }
 export async function discardBillingPeriod(formData: FormData) {
  const user=await getCurrentUser(); if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING")) throw new Error("Perfil sem permissão para excluir fechamentos.");
@@ -33,7 +32,7 @@ export async function discardBillingPeriod(formData: FormData) {
  const [reference_year,reference_month]=competence.split("-").map(Number); const client=await createClient();
  const discarded=await client.rpc("discard_billing_period",{p_reference_year:reference_year,p_reference_month:reference_month,p_reason:"Fechamento descartado pelo usuário antes da conclusão"});
  if(discarded.error) throw new Error("Não foi possível excluir este fechamento. BMs liberados ao Fiscal ou faturados devem ser tratados individualmente.");
- revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar"); redirect("/cobrancas/historico");
+ revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar");
 }
 export async function hideCancelledBilling(formData: FormData) {
  const user=await getCurrentUser();if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING"))throw new Error("Perfil sem permissão para ocultar BMs cancelados.");
