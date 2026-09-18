@@ -35,6 +35,13 @@ export async function discardBillingPeriod(formData: FormData) {
  if(discarded.error) throw new Error("Não foi possível excluir este fechamento. BMs liberados ao Fiscal ou faturados devem ser tratados individualmente.");
  revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas/gerar"); redirect("/cobrancas/historico");
 }
+export async function hideCancelledBilling(formData: FormData) {
+ const user=await getCurrentUser();if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING"))throw new Error("Perfil sem permissão para ocultar BMs cancelados.");
+ const id=String(formData.get("id")??"");if(!/^[0-9a-f-]{36}$/i.test(id))throw new Error("BM inválido.");
+ const admin=createAdminClient();const {data:billing}=await admin.from("billings").select("status").eq("id",id).maybeSingle();if(!billing||billing.status!=="CANCELLED")throw new Error("Somente BMs cancelados podem ser ocultados.");
+ const result=await admin.from("billing_display_exclusions").upsert({billing_id:id,hidden_by:user.id},{onConflict:"billing_id"});if(result.error)throw new Error("Não foi possível ocultar este BM da listagem.");
+ revalidatePath("/cobrancas/historico");
+}
 export async function generateBillings(_:GenerateState,formData:FormData):Promise<GenerateState>{
  const user=await getCurrentUser();if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING"))return{error:"Perfil sem permissão para gerar boletins de medição."};const competence=String(formData.get("competence")??"");const masterKey=String(formData.get("idempotencyKey")??"");if(!/^[0-9a-f-]{36}$/i.test(masterKey))return{error:"Chave da operação inválida."};
  try{const client=await createClient();const loaded=await loadBillingPreview(client,competence);if(!loaded)return{error:"Competência não encontrada."};const blockers=loaded.preview.issues.filter(i=>i.blocking);if(blockers.length)return{error:`Geração bloqueada por ${blockers.length} pendência(s).`};if(!loaded.preview.groups.length)return{error:"Nenhum departamento faturável possui itens para esta competência."};const admin=createAdminClient();let generated=0,skipped=0;
