@@ -1,24 +1,80 @@
 import "server-only";
-import {createAdminClient} from "@/lib/supabase/admin";
-import {googleAccessToken,googleFetch,shareGoogleReadOnly} from "@/lib/google/sheets";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { googleAccessToken, googleFetch, shareGoogleReadOnly } from "@/lib/google/sheets";
 
-const project=(value:string)=>value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1]?.trim()??value;
-const costCenter=(value:string|null)=>value?.match(/CC\.\s*([^|]+)/i)?.[1]?.trim()??"";
-const itemCode=(value:string|null)=>value?.match(/\bItem\s+([^\s|]+)/i)?.[1]?.trim()??"";
-const dateFormula=(value:string)=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);return m?`=DATE(${m[1]},${Number(m[2])},${Number(m[3])})`:"";};
+const project = (value: string) => value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1]?.trim() ?? value;
+const costCenter = (value: string | null) => value?.match(/CC\.\s*([^|]+)/i)?.[1]?.trim() ?? "";
+const itemCode = (value: string | null) => value?.match(/\bItem\s+([^\s|]+)/i)?.[1]?.trim() ?? "";
+const dateFormula = (value: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `=DATE(${m[1]},${Number(m[2])},${Number(m[3])})` : ""; };
+const currencyFormat = { type: "CURRENCY", pattern: "R$ #,##0.00" };
 
-export async function createOrGetFiscalGoogleSheet(input:{batchId:string;actorId:string;recipients:string[]}){
- const admin=createAdminClient();const prior=await admin.from("fiscal_google_sheets").select("spreadsheet_id,spreadsheet_url").eq("fiscal_batch_id",input.batchId).maybeSingle();
- if(prior.data){await shareGoogleReadOnly(prior.data.spreadsheet_id,await googleAccessToken(),input.recipients);return {id:prior.data.spreadsheet_id,url:prior.data.spreadsheet_url};}
- const [{data:batch},{data:batchItems}]=await Promise.all([admin.from("fiscal_batches").select("batch_number,billing_periods(reference_year,reference_month)").eq("id",input.batchId).maybeSingle(),admin.from("fiscal_batch_items").select("billing_id").eq("fiscal_batch_id",input.batchId)]);
- if(!batch||!batchItems?.length)throw new Error("Lote fiscal sem BMs para gerar a planilha.");const period=Array.isArray(batch.billing_periods)?batch.billing_periods[0]:batch.billing_periods;if(!period)throw new Error("Lote fiscal sem competência.");
- const {data:items}=await admin.from("billing_items").select("company_snapshot,billing_unit_snapshot,employee_snapshot,hostname_snapshot,serial_snapshot,patrimony_snapshot,manufacturer_snapshot,model_snapshot,asset_type_snapshot,delivery_date_snapshot,billable_days,monthly_price_snapshot,proportional_amount,final_amount").in("billing_id",batchItems.map(row=>row.billing_id)).order("company_snapshot").order("billing_unit_snapshot").order("employee_snapshot");
- if(!items?.length)throw new Error("Lote fiscal sem itens para detalhar.");const title=`Faturamento - ${batch.batch_number} - ${String(period.reference_month).padStart(2,"0")}-${period.reference_year}`;const token=await googleAccessToken();
- const created=await googleFetch("https://sheets.googleapis.com/v4/spreadsheets",token,{method:"POST",body:JSON.stringify({properties:{title,locale:"pt_BR"},sheets:[{properties:{title:"Detalhamento"}},{properties:{title:"Resumo por projeto"}}]})});const id=String(created.spreadsheetId),url=String(created.spreadsheetUrl);
- const headers=["Filial","Projeto","Centro de custo","Item","Patrimônio","Marca","Modelo","Colaborador","Ativo","Serial","Data de entrega","Dias cobrados","Valor integral","Valor proporcional","Valor cobrado"];
- const rows=items.map(row=>[row.company_snapshot,project(row.billing_unit_snapshot),costCenter(row.patrimony_snapshot),itemCode(row.model_snapshot),row.patrimony_snapshot??"",row.manufacturer_snapshot??"",row.model_snapshot??"",row.employee_snapshot??"",row.hostname_snapshot??"",row.serial_snapshot??"",dateFormula(row.delivery_date_snapshot),row.billable_days,Number(row.monthly_price_snapshot),Number(row.proportional_amount),Number(row.final_amount)]);
- const end=rows.length+2;await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Detalhamento!A1:O${end+1}?valueInputOption=USER_ENTERED`,token,{method:"PUT",body:JSON.stringify({values:[[title],headers,...rows,["TOTAL","","","","","","","","","","",`=SUM(L3:L${end})`,`=SUM(M3:M${end})`,`=SUM(N3:N${end})`,`=SUM(O3:O${end})`]]})});
- const projects=[...new Set(rows.map(row=>String(row[1])))].sort((a,b)=>a.localeCompare(b,"pt-BR"));await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Resumo%20por%20projeto!A1:B${projects.length+2}?valueInputOption=USER_ENTERED`,token,{method:"PUT",body:JSON.stringify({values:[["Resumo por projeto",""],["Projeto","Valor cobrado"],...projects.map((name,index)=>[name,`=SUMIF(Detalhamento!B$3:B$${end},A${index+3},Detalhamento!O$3:O$${end})`]),["TOTAL",`=SUM(B3:B${projects.length+2})`]]})});
- await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}:batchUpdate`,token,{method:"POST",body:JSON.stringify({requests:[...[0,1].flatMap(sheetId=>[{repeatCell:{range:{sheetId,startRowIndex:0,endRowIndex:1},cell:{userEnteredFormat:{backgroundColor:{red:.04,green:.2,blue:.31},textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}}}},fields:"userEnteredFormat(backgroundColor,textFormat)"}},{repeatCell:{range:{sheetId,startRowIndex:1,endRowIndex:2},cell:{userEnteredFormat:{backgroundColor:{red:.94,green:.46,blue:.18},textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}}}},fields:"userEnteredFormat(backgroundColor,textFormat)"}},{updateSheetProperties:{properties:{sheetId,gridProperties:{frozenRowCount:2}},fields:"gridProperties.frozenRowCount"}}]),{repeatCell:{range:{sheetId:0,startRowIndex:2,startColumnIndex:10,endColumnIndex:11},cell:{userEnteredFormat:{numberFormat:{type:"DATE",pattern:"dd/MM/yyyy"}}},fields:"userEnteredFormat.numberFormat"}},{repeatCell:{range:{sheetId:0,startRowIndex:2,startColumnIndex:12,endColumnIndex:15},cell:{userEnteredFormat:{numberFormat:{type:"CURRENCY",pattern:"R$ #,##0.00"}}},fields:"userEnteredFormat.numberFormat"}},{repeatCell:{range:{sheetId:1,startRowIndex:2,startColumnIndex:1,endColumnIndex:2},cell:{userEnteredFormat:{numberFormat:{type:"CURRENCY",pattern:"R$ #,##0.00"}}},fields:"userEnteredFormat.numberFormat"}},{autoResizeDimensions:{dimensions:{sheetId:0,dimension:"COLUMNS",startIndex:0,endIndex:15}}},{autoResizeDimensions:{dimensions:{sheetId:1,dimension:"COLUMNS",startIndex:0,endIndex:2}}}]})});
- await shareGoogleReadOnly(id,token,input.recipients);const saved=await admin.from("fiscal_google_sheets").insert({fiscal_batch_id:input.batchId,spreadsheet_id:id,spreadsheet_url:url,title,created_by:input.actorId});if(saved.error)throw new Error("Planilha fiscal criada, mas não foi possível salvar o link.");return {id,url};
+type FiscalItem = {
+  company_snapshot: string; billing_unit_snapshot: string; employee_snapshot: string | null; hostname_snapshot: string | null; serial_snapshot: string | null;
+  patrimony_snapshot: string | null; manufacturer_snapshot: string | null; model_snapshot: string | null; asset_type_snapshot: string;
+  delivery_date_snapshot: string; billable_days: number; monthly_price_snapshot: string | number; proportional_amount: string | number; final_amount: string | number;
+};
+
+export async function createOrGetFiscalGoogleSheet(input: { batchId: string; actorId: string; recipients: string[] }) {
+  const admin = createAdminClient();
+  const prior = await admin.from("fiscal_google_sheets").select("spreadsheet_id,spreadsheet_url").eq("fiscal_batch_id", input.batchId).maybeSingle();
+  if (prior.data) { await shareGoogleReadOnly(prior.data.spreadsheet_id, await googleAccessToken(), input.recipients); return { id: prior.data.spreadsheet_id, url: prior.data.spreadsheet_url }; }
+
+  const [{ data: batch }, { data: batchItems }] = await Promise.all([
+    admin.from("fiscal_batches").select("batch_number,billing_periods(reference_year,reference_month)").eq("id", input.batchId).maybeSingle(),
+    admin.from("fiscal_batch_items").select("billing_id").eq("fiscal_batch_id", input.batchId),
+  ]);
+  if (!batch || !batchItems?.length) throw new Error("Lote fiscal sem BMs para gerar a planilha.");
+  const period = Array.isArray(batch.billing_periods) ? batch.billing_periods[0] : batch.billing_periods;
+  if (!period) throw new Error("Lote fiscal sem competência.");
+  const { data } = await admin.from("billing_items").select("company_snapshot,billing_unit_snapshot,employee_snapshot,hostname_snapshot,serial_snapshot,patrimony_snapshot,manufacturer_snapshot,model_snapshot,asset_type_snapshot,delivery_date_snapshot,billable_days,monthly_price_snapshot,proportional_amount,final_amount").in("billing_id", batchItems.map(row => row.billing_id)).order("company_snapshot").order("billing_unit_snapshot").order("employee_snapshot");
+  const items = (data ?? []) as FiscalItem[];
+  if (!items.length) throw new Error("Lote fiscal sem itens para detalhar.");
+
+  const title = `Faturamento - ${batch.batch_number} - ${String(period.reference_month).padStart(2, "0")}-${period.reference_year}`;
+  const token = await googleAccessToken();
+  const created = await googleFetch("https://sheets.googleapis.com/v4/spreadsheets", token, { method: "POST", body: JSON.stringify({ properties: { title, locale: "pt_BR" }, sheets: [{ properties: { title: "Faturamento" } }, { properties: { title: "Detalhamento" } }] }) });
+  const id = String(created.spreadsheetId), url = String(created.spreadsheetUrl);
+
+  // Aba operacional para o Fiscal: um centro de custo por ativo, agrupado por filial e projeto.
+  const grouped = new Map<string, FiscalItem[]>();
+  for (const item of items) { const key = `${item.company_snapshot}\u0000${project(item.billing_unit_snapshot)}`; grouped.set(key, [...(grouped.get(key) ?? []), item]); }
+  const invoiceRows: (string | number)[][] = [[title], []];
+  const subtotalRows: number[] = [];
+  for (const [key, group] of [...grouped].sort(([a], [b]) => a.localeCompare(b, "pt-BR"))) {
+    const [company, projectCode] = key.split("\u0000");
+    invoiceRows.push([`FILIAL: ${company}  |  PROJETO: ${projectCode}`], ["EMPRESA", "OBRA / DEPARTAMENTO", "CENTRO DE CUSTO", "ITEM", "VALOR UNITÁRIO", "TOTAL"]);
+    const firstDataRow = invoiceRows.length + 1;
+    for (const item of group) invoiceRows.push([company, project(item.billing_unit_snapshot), costCenter(item.patrimony_snapshot) ? `CC ${costCenter(item.patrimony_snapshot)}` : "", itemCode(item.model_snapshot) ? `Item ${itemCode(item.model_snapshot)}` : "", Number(item.final_amount), Number(item.final_amount)]);
+    const lastDataRow = invoiceRows.length;
+    invoiceRows.push(["", "", "", "", "TOTAL PROJETO:", `=SUM(F${firstDataRow}:F${lastDataRow})`], []);
+    subtotalRows.push(invoiceRows.length - 1);
+  }
+  invoiceRows.push(["TOTAL GERAL", "", "", "", "", `=SUM(${subtotalRows.map(row => `F${row}`).join(",")})`]);
+  await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Faturamento!A1:F${invoiceRows.length}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: invoiceRows }) });
+
+  const detailHeaders = ["Filial", "Projeto", "Centro de custo", "Item", "Patrimônio", "Marca", "Modelo", "Colaborador", "Ativo", "Serial", "Data de entrega", "Dias cobrados", "Valor integral", "Valor proporcional", "Valor cobrado"];
+  const detailRows = items.map(item => [item.company_snapshot, project(item.billing_unit_snapshot), costCenter(item.patrimony_snapshot), itemCode(item.model_snapshot), item.patrimony_snapshot ?? "", item.manufacturer_snapshot ?? "", item.model_snapshot ?? "", item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", dateFormula(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)]);
+  const detailEnd = detailRows.length + 2;
+  await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Detalhamento!A1:O${detailEnd + 1}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: [[title], detailHeaders, ...detailRows, ["TOTAL", "", "", "", "", "", "", "", "", "", "", `=SUM(L3:L${detailEnd})`, `=SUM(M3:M${detailEnd})`, `=SUM(N3:N${detailEnd})`, `=SUM(O3:O${detailEnd})`]] }) });
+
+  const fiscalHeaderRows = new Set<number>(); const fiscalTitleRows = new Set<number>();
+  invoiceRows.forEach((row, index) => { if (row.length === 1 && typeof row[0] === "string" && (row[0] === title || row[0].startsWith("FILIAL:"))) fiscalTitleRows.add(index); if (row[0] === "EMPRESA") fiscalHeaderRows.add(index); });
+  const requests: Record<string, unknown>[] = [
+    { updateSheetProperties: { properties: { sheetId: 0, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } },
+    { updateSheetProperties: { properties: { sheetId: 1, gridProperties: { frozenRowCount: 2 } }, fields: "gridProperties.frozenRowCount" } },
+    { repeatCell: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: invoiceRows.length, startColumnIndex: 4, endColumnIndex: 6 }, cell: { userEnteredFormat: { numberFormat: currencyFormat } }, fields: "userEnteredFormat.numberFormat" } },
+    { repeatCell: { range: { sheetId: 1, startRowIndex: 2, startColumnIndex: 10, endColumnIndex: 11 }, cell: { userEnteredFormat: { numberFormat: { type: "DATE", pattern: "dd/MM/yyyy" } } }, fields: "userEnteredFormat.numberFormat" } },
+    { repeatCell: { range: { sheetId: 1, startRowIndex: 2, startColumnIndex: 12, endColumnIndex: 15 }, cell: { userEnteredFormat: { numberFormat: currencyFormat } }, fields: "userEnteredFormat.numberFormat" } },
+    { repeatCell: { range: { sheetId: 1, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { backgroundColor: { red: .04, green: .2, blue: .31 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
+    { repeatCell: { range: { sheetId: 1, startRowIndex: 1, endRowIndex: 2 }, cell: { userEnteredFormat: { backgroundColor: { red: .94, green: .46, blue: .18 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
+    { autoResizeDimensions: { dimensions: { sheetId: 0, dimension: "COLUMNS", startIndex: 0, endIndex: 6 } } },
+    { autoResizeDimensions: { dimensions: { sheetId: 1, dimension: "COLUMNS", startIndex: 0, endIndex: 15 } } },
+  ];
+  for (const row of fiscalTitleRows) requests.push({ mergeCells: { range: { sheetId: 0, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: 0, endColumnIndex: 6 }, mergeType: "MERGE_ALL" } }, { repeatCell: { range: { sheetId: 0, startRowIndex: row, endRowIndex: row + 1 }, cell: { userEnteredFormat: { backgroundColor: { red: .04, green: .2, blue: .31 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
+  for (const row of fiscalHeaderRows) requests.push({ repeatCell: { range: { sheetId: 0, startRowIndex: row, endRowIndex: row + 1 }, cell: { userEnteredFormat: { backgroundColor: { red: .94, green: .46, blue: .18 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
+  await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}:batchUpdate`, token, { method: "POST", body: JSON.stringify({ requests }) });
+  await shareGoogleReadOnly(id, token, input.recipients);
+  const saved = await admin.from("fiscal_google_sheets").insert({ fiscal_batch_id: input.batchId, spreadsheet_id: id, spreadsheet_url: url, title, created_by: input.actorId });
+  if (saved.error) throw new Error("Planilha fiscal criada, mas não foi possível salvar o link.");
+  return { id, url };
 }

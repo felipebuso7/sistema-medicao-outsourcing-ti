@@ -13,7 +13,7 @@ export async function revertBillingFromFiscal(_: RevertFiscalState, data: FormDa
   const parsed = z.object({ id: z.string().uuid(), reason: z.string().trim().min(10).max(2000) }).safeParse({ id: data.get("id"), reason: data.get("reason") });
   if (!parsed.success) return { error: "Informe um motivo de 10 a 2.000 caracteres." };
   const result = await (await createClient()).rpc("revert_billing_from_fiscal", { p_billing_id: parsed.data.id, p_reason: parsed.data.reason });
-  if (result.error) return { error: "Não foi possível reverter. A reversão só é permitida antes de gerar o faturamento consolidado." };
+  if (result.error) return { error: "Não foi possível reverter. Só é permitido enquanto o faturamento consolidado ainda não tiver sido enviado ao Fiscal." };
   revalidatePath(`/cobrancas/${parsed.data.id}`); revalidatePath("/cobrancas/historico"); revalidatePath("/fiscal");
-  return { success: "BM devolvido para correção. Após revisar, gere o PDF e envie novamente antes de liberá-lo ao lote fiscal." };
+  return { success: "BM devolvido para correção. A prévia fiscal aberta foi invalidada; após revisar, gere o PDF, envie o BM e gere um novo lote fiscal." };
 }
