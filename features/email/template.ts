@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const TEMPLATE_VARIABLES = ["departamento", "competencia", "total", "ajustes", "quantidade_boletins", "quantidade_ativos"] as const;
+export const TEMPLATE_VARIABLES = ["empresa", "departamento", "competencia", "periodo_medicao", "total", "ajustes", "quantidade_boletins", "quantidade_ativos"] as const;
 export type EmailTemplate = { subject: string; body: string };
 export const templateSchema = z.object({
   subject: z.string().trim().min(5).max(240).refine(value => !/[\r\n]/.test(value), "Assunto não pode conter quebra de linha."),
@@ -17,7 +17,7 @@ export const templateSchema = z.object({
 
 export const DEFAULT_BM_TEMPLATE: EmailTemplate = {
   subject: "Outsourcing de TI | Boletim de Medição - {{departamento}} | Ref. {{competencia}}",
-  body: "Prezados,\n\nSegue o Boletim de Medição referente aos ativos de outsourcing de TI do departamento {{departamento}}, para conferência.\n\nValor total medido: {{total}}\n\n{{ajustes}}\n\nSolicitamos a conferência do documento anexo. Em caso de divergência, responda a este e-mail.\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA",
+  body: "Prezados,\n\nSegue o Boletim de Medição referente aos ativos de outsourcing de TI do departamento {{departamento}}, para conferência.\n\nEmpresa: {{empresa}}\nObra / Depto: {{departamento}}\nPeríodo da medição: {{periodo_medicao}}\nValor total medido: {{total}}\nTotal de ativos: {{quantidade_ativos}}\n\n{{ajustes}}\n\nSolicitamos a conferência do documento anexo. Após 3 dias, caso não haja contestação, o BM estará disponível para liberação ao faturamento fiscal.\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA",
 };
 
 export function renderEmailTemplate(template: EmailTemplate, values: Partial<Record<typeof TEMPLATE_VARIABLES[number], string>>): EmailTemplate {

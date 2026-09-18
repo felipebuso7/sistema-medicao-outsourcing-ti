@@ -3,9 +3,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { googleAccessToken, googleFetch, shareGoogleReadOnly } from "@/lib/google/sheets";
 
 const project = (value: string) => value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1]?.trim() ?? value;
-const costCenter = (value: string | null) => value?.match(/CC\.\s*([^|]+)/i)?.[1]?.trim() ?? "";
-const itemCode = (value: string | null) => value?.match(/\bItem\s+([^\s|]+)/i)?.[1]?.trim() ?? "";
-const dateFormula = (value: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `=DATE(${m[1]},${Number(m[2])},${Number(m[3])})` : ""; };
+const costCenter = (value: string | null) => value?.match(/\bCC\.?\s*([^|]+)/i)?.[1]?.trim() ?? "";
+const patrimonyNumber = (value: string | null) => value?.match(/\bPatrim\.?\s*([^|]+)/i)?.[1]?.trim() ?? value ?? "";
+const itemCode = (value: string | null) => value?.match(/\bItem\s+([^|]+)/i)?.[1]?.trim() ?? "";
+const modelName = (value: string | null) => value?.split(/\s*-\s*Item\s+/i)[0]?.trim() ?? "";
+const dateFormula = (value: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return m ? `${m[3]}/${m[2]}/${m[1]}` : ""; };
 const currencyFormat = { type: "CURRENCY", pattern: "R$ #,##0.00" };
 
 type FiscalItem = {
@@ -53,13 +55,15 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Faturamento!A1:F${invoiceRows.length}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: invoiceRows }) });
 
   const detailHeaders = ["Filial", "Projeto", "Centro de custo", "Item", "Patrimônio", "Marca", "Modelo", "Colaborador", "Ativo", "Serial", "Data de entrega", "Dias cobrados", "Valor integral", "Valor proporcional", "Valor cobrado"];
-  const detailRows = items.map(item => [item.company_snapshot, project(item.billing_unit_snapshot), costCenter(item.patrimony_snapshot), itemCode(item.model_snapshot), item.patrimony_snapshot ?? "", item.manufacturer_snapshot ?? "", item.model_snapshot ?? "", item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", dateFormula(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)]);
+  const detailRows = items.map(item => [item.company_snapshot, project(item.billing_unit_snapshot), costCenter(item.patrimony_snapshot), itemCode(item.model_snapshot), patrimonyNumber(item.patrimony_snapshot), item.manufacturer_snapshot ?? "", modelName(item.model_snapshot), item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", dateFormula(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)]);
   const detailEnd = detailRows.length + 2;
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Detalhamento!A1:O${detailEnd + 1}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: [[title], detailHeaders, ...detailRows, ["TOTAL", "", "", "", "", "", "", "", "", "", "", `=SUM(L3:L${detailEnd})`, `=SUM(M3:M${detailEnd})`, `=SUM(N3:N${detailEnd})`, `=SUM(O3:O${detailEnd})`]] }) });
 
   const fiscalHeaderRows = new Set<number>(); const fiscalTitleRows = new Set<number>();
   invoiceRows.forEach((row, index) => { if (row.length === 1 && typeof row[0] === "string" && (row[0] === title || row[0].startsWith("FILIAL:"))) fiscalTitleRows.add(index); if (row[0] === "EMPRESA") fiscalHeaderRows.add(index); });
   const requests: Record<string, unknown>[] = [
+    { repeatCell: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: invoiceRows.length, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { fontFamily: "Poppins" } } }, fields: "userEnteredFormat.textFormat.fontFamily" } },
+    { repeatCell: { range: { sheetId: 1, startRowIndex: 0, endRowIndex: detailEnd + 1, startColumnIndex: 0, endColumnIndex: 15 }, cell: { userEnteredFormat: { textFormat: { fontFamily: "Poppins" } } }, fields: "userEnteredFormat.textFormat.fontFamily" } },
     { updateSheetProperties: { properties: { sheetId: 0, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } },
     { updateSheetProperties: { properties: { sheetId: 1, gridProperties: { frozenRowCount: 2 } }, fields: "gridProperties.frozenRowCount" } },
     { repeatCell: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: invoiceRows.length, startColumnIndex: 4, endColumnIndex: 6 }, cell: { userEnteredFormat: { numberFormat: currencyFormat } }, fields: "userEnteredFormat.numberFormat" } },
@@ -69,6 +73,8 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
     { repeatCell: { range: { sheetId: 1, startRowIndex: 1, endRowIndex: 2 }, cell: { userEnteredFormat: { backgroundColor: { red: .94, green: .46, blue: .18 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
     { autoResizeDimensions: { dimensions: { sheetId: 0, dimension: "COLUMNS", startIndex: 0, endIndex: 6 } } },
     { autoResizeDimensions: { dimensions: { sheetId: 1, dimension: "COLUMNS", startIndex: 0, endIndex: 15 } } },
+    { updateBorders: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: invoiceRows.length, startColumnIndex: 0, endColumnIndex: 6 }, top: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, bottom: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, left: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, right: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, innerHorizontal: { style: "SOLID", color: { red: .75, green: .75, blue: .75 } }, innerVertical: { style: "SOLID", color: { red: .75, green: .75, blue: .75 } } } },
+    { updateBorders: { range: { sheetId: 1, startRowIndex: 1, endRowIndex: detailEnd + 1, startColumnIndex: 0, endColumnIndex: 15 }, top: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, bottom: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, left: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, right: { style: "SOLID", color: { red: .55, green: .55, blue: .55 } }, innerHorizontal: { style: "SOLID", color: { red: .75, green: .75, blue: .75 } }, innerVertical: { style: "SOLID", color: { red: .75, green: .75, blue: .75 } } } },
   ];
   for (const row of fiscalTitleRows) requests.push({ mergeCells: { range: { sheetId: 0, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: 0, endColumnIndex: 6 }, mergeType: "MERGE_ALL" } }, { repeatCell: { range: { sheetId: 0, startRowIndex: row, endRowIndex: row + 1 }, cell: { userEnteredFormat: { backgroundColor: { red: .04, green: .2, blue: .31 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
   for (const row of fiscalHeaderRows) requests.push({ repeatCell: { range: { sheetId: 0, startRowIndex: row, endRowIndex: row + 1 }, cell: { userEnteredFormat: { backgroundColor: { red: .94, green: .46, blue: .18 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });

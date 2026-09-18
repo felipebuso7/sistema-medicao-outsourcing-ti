@@ -33,6 +33,7 @@ const sendSchema=z.object({id:z.string().uuid(),idempotencyKey:z.string().uuid()
 const addresses=(value:string)=>value.split(/[,;\n]/).map(item=>item.trim().toLowerCase()).filter(Boolean);
 const scheduleSchema=sendSchema.extend({scheduledDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)});
 function parseBrazilSchedule(value:string){return new Date(`${value}T09:00:00-03:00`);}
+function withGoogleSheetLink(body:string,url:string){const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*Atenciosamente,\nGESTÃO DE OUTSOURCING \| SERVICIA\s*$/i,`\n\n${link}\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA`);}
 
 export async function scheduleBillingEmail(formData:FormData){
   const user=await authorized();if(!user)throw new Error("Perfil sem permissão para agendar o BM.");
@@ -58,7 +59,7 @@ export async function sendBillingEmail(formData:FormData){
   }catch(error){
     console.error("billing_google_sheet_delivery_failed",{billingId:parsed.data.id,error:error instanceof Error?error.message:"unknown"});
   }
-  const body=sheetUrl?`${parsed.data.body.trimEnd()}\n\nPlanilha detalhada do Boletim de Medição (somente leitura): ${sheetUrl}`:parsed.data.body;
+  const body=sheetUrl?withGoogleSheetLink(parsed.data.body,sheetUrl):parsed.data.body;
   const result=await getEmailProvider().send({to,cc,bcc,subject:parsed.data.subject,text:body,attachments:[{filename:`${billing.billing_number}.pdf`,content,contentType:"application/pdf"}],idempotencyKey:parsed.data.idempotencyKey});
   if(result.provider==="dry-run"){
     const simulated=await admin.from("email_logs").insert({billing_id:parsed.data.id,idempotency_key:parsed.data.idempotencyKey,to_addresses:to,cc_addresses:cc,bcc_addresses:bcc,subject:parsed.data.subject,body_snapshot:body,attachment_document_id:document.id,status:"SUCCESS",provider:result.provider,provider_message_id:result.messageId,requested_by:user.id,sent_at:new Date().toISOString()});

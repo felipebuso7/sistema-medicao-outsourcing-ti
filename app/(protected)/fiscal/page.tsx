@@ -58,7 +58,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
 
   return <div className="mx-auto max-w-7xl space-y-6">
     <section className="flex flex-wrap items-end justify-between gap-4">
-      <div><p className="text-xs font-bold uppercase tracking-wider text-[#ef762f]">Fiscal</p><h2 className="mt-2 text-2xl font-bold">Consolidado fiscal</h2><p className="mt-1 text-sm text-slate-500">Consolidação imutável dos boletins aprovados, geração do XLSX e envio para faturamento.</p></div>
+      <div><p className="text-xs font-bold uppercase tracking-wider text-[#ef762f]">Fiscal</p><h2 className="mt-2 text-2xl font-bold">Consolidado fiscal</h2><p className="mt-1 text-sm text-slate-500">Consolidação imutável dos boletins aprovados, PDF e planilha Google para faturamento.</p></div>
       <form className="flex gap-2"><input className="rounded-lg border bg-white px-3 py-2 text-sm" name="competence" type="month" defaultValue={competence}/><button className="rounded-lg bg-[#0b334f] px-4 py-2 text-sm font-bold text-white">Consultar</button></form>
     </section>
 
@@ -76,7 +76,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
     </section> : periodId && rows.length && awaiting===0 ? <form action={createFiscalBatch} className="flex items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50 p-5"><input type="hidden" name="periodId" value={periodId}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/><p className="text-sm text-blue-950"><strong>Criar lote fiscal consolidado</strong><br/><span className="text-xs">Inclui todos os BMs ativos da competência em um único faturamento.</span></p><button className="rounded-lg bg-[#0b334f] px-4 py-2.5 text-sm font-bold text-white">Criar lote consolidado</button></form> : periodId && rows.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><strong>Faturamento consolidado bloqueado.</strong><p className="mt-1">Há {awaiting} BM(s) ainda sem liberação fiscal. Libere ou corrija todos os departamentos antes de criar o lote único.</p><Link href="/cobrancas/historico" className="mt-3 inline-block font-bold underline">Ver pendências dos BMs</Link></section> : null}
 
     {batch?.status === "READY" && document && pdfDocument && email ? <section className="rounded-xl border bg-white p-5">
-      <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O XLSX e o PDF consolidado atuais serão anexados e o comprovante ficará registrado.</p></div></header>
+      <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O PDF consolidado será anexado e o link da planilha Google, em modo leitura, seguirá no corpo do e-mail.</p></div></header>
       {!emailConfiguration.ready ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até um provedor ser configurado e testado.</p> : <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>Envio real ativo:</strong> {emailConfiguration.provider}. Confira os destinatários antes de continuar.</p>}
       <form action={sendFiscalEmail} className="grid gap-4 md:grid-cols-2">
         <input type="hidden" name="batchId" value={batch.id}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/>
@@ -84,7 +84,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
         <label className="grid gap-1 text-xs font-bold">Cc<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="cc" type="text" placeholder="gestor@empresa.com.br"/></label>
         <label className="grid gap-1 text-xs font-bold md:col-span-2">Assunto<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="subject" defaultValue={email.subject} required/></label>
         <label className="grid gap-1 text-xs font-bold md:col-span-2">Mensagem<textarea className="min-h-52 rounded-lg border px-3 py-2 text-sm font-normal" name="body" defaultValue={email.body} required/></label>
-        <div className="md:col-span-2"><button className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white">Enviar ao fiscal com XLSX e PDF</button></div>
+        <div className="md:col-span-2"><button className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white">Enviar ao fiscal com PDF e Google Sheets</button></div>
       </form>
     </section> : null}
 

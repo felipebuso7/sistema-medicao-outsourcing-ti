@@ -18,6 +18,11 @@ export type EmailConfiguration = { mode: EmailMode; provider: string; ready: boo
 type Transport = { sendMail(input: Record<string, unknown>): Promise<{ messageId?: string; accepted?: unknown[]; rejected?: unknown[] }> };
 type Fetcher = typeof fetch;
 export const SERVICIA_EMAIL_SIGNATURE = "GESTÃO DE OUTSOURCING | SERVICIA";
+export const SERVICIA_EMAIL_DISPLAY_NAME = "Servicia - Outsourcing";
+
+function brandedFrom(value: string) {
+  return /<[^>]+>/.test(value) ? value : `${SERVICIA_EMAIL_DISPLAY_NAME} <${value}>`;
+}
 
 export function ensureServiciaEmailSignature(text: string) {
   return text.includes(SERVICIA_EMAIL_SIGNATURE) ? text : `${text.trimEnd()}\n\nAtenciosamente,\n${SERVICIA_EMAIL_SIGNATURE}`;
@@ -27,7 +32,7 @@ export function renderServiciaEmailHtml(text: string) {
   const signed = ensureServiciaEmailSignature(text);
   const escaped = signed.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const message = escaped.replace(new RegExp(`\\n*Atenciosamente,\\n${SERVICIA_EMAIL_SIGNATURE.replace("|", "\\|")}$`), "");
-  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0c2c3d;font-size:14px;line-height:1.55"><div style="white-space:pre-wrap">${message.trimEnd()}</div><div style="margin-top:28px;padding-top:16px;border-top:3px solid #ef762f"><strong style="font-size:20px;letter-spacing:.5px">servicia</strong><br><span style="font-size:11px;font-weight:700;letter-spacing:.8px">${SERVICIA_EMAIL_SIGNATURE}</span></div></div>`;
+  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0c2c3d;font-size:14px;line-height:1.55"><div style="white-space:pre-wrap">${message.trimEnd()}</div><div style="margin-top:28px;padding-top:12px;border-top:3px solid #ef762f;width:380px;max-width:100%"><strong style="font-family:Arial,Helvetica,sans-serif;font-size:21px;letter-spacing:.4px;color:#0c2c3d">servicia</strong><br><span style="font-size:10px;font-weight:700;letter-spacing:1px;color:#0c2c3d">${SERVICIA_EMAIL_SIGNATURE}</span></div></div>`;
 }
 
 function assertRecipients(message: EmailMessage) {
@@ -48,7 +53,7 @@ export class SmtpEmailProvider implements EmailProvider {
     const signedText = ensureServiciaEmailSignature(message.text);
     const domain = this.from.slice(this.from.lastIndexOf("@") + 1);
     const result = await this.transport.sendMail({
-      from: this.from,
+      from: brandedFrom(this.from),
       to: message.to,
       cc: message.cc,
       bcc: message.bcc,
@@ -78,7 +83,7 @@ export class ResendEmailProvider implements EmailProvider {
         "Idempotency-Key": message.idempotencyKey,
       },
       body: JSON.stringify({
-        from: this.from,
+        from: brandedFrom(this.from),
         to: message.to,
         cc: message.cc.length ? message.cc : undefined,
         bcc: message.bcc.length ? message.bcc : undefined,

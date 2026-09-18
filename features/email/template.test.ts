@@ -17,7 +17,7 @@ describe("templates de BM", () => {
     expect(() => renderEmailTemplate(DEFAULT_BM_TEMPLATE, {})).toThrow("Valor não fornecido");
   });
   it("usa template personalizado no construtor do BM", () => {
-    const email = buildBillingEmail({ unitName: "Obra Norte", month: 8, year: 2026, finalAmount: 100, debitsAmount: 0, creditsAmount: 0, discountAmount: 0 }, { subject: "Medição {{competencia}}", body: "Segue a medição de {{departamento}}, total {{total}}." });
+    const email = buildBillingEmail({ companyName: "Servicia", unitName: "Obra Norte", month: 8, year: 2026, assetCount: 2, finalAmount: 100, debitsAmount: 0, creditsAmount: 0, discountAmount: 0 }, { subject: "Medição {{competencia}}", body: "Segue a medição de {{departamento}}, total {{total}}." });
     expect(email.subject).toBe("Medição 08/2026"); expect(email.body).toContain("Obra Norte");
   });
 });

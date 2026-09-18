@@ -89,18 +89,19 @@ export async function sendFiscalEmail(formData: FormData) {
   if (priorLog) { if (priorLog.fiscal_batch_id !== parsed.data.batchId) throw new Error("Chave de envio já utilizada."); revalidatePath("/fiscal"); return; }
   if (!batch || batch.status !== "READY") throw new Error("O lote fiscal precisa estar pronto para envio.");
   if (!document || !pdfDocument) throw new Error("Gere o XLSX e o PDF consolidado antes do envio.");
-  const [downloaded, downloadedPdf] = await Promise.all([admin.storage.from("fiscal-documents").download(document.storage_path), admin.storage.from("fiscal-documents").download(pdfDocument.storage_path)]);
-  if (downloaded.error || !downloaded.data || downloadedPdf.error || !downloadedPdf.data) throw new Error("Não foi possível carregar os documentos fiscais.");
-  let sheetUrl:string|undefined;
-  try{
-    sheetUrl=(await createOrGetFiscalGoogleSheet({ batchId: parsed.data.batchId, actorId: user.id, recipients: [...to, ...cc] })).url;
-  }catch(error){
-    console.error("fiscal_google_sheet_delivery_failed",{batchId:parsed.data.batchId,error:error instanceof Error?error.message:"unknown"});
+  const downloadedPdf = await admin.storage.from("fiscal-documents").download(pdfDocument.storage_path);
+  if (downloadedPdf.error || !downloadedPdf.data) throw new Error("Não foi possível carregar o PDF consolidado.");
+  let sheetUrl: string;
+  try {
+    sheetUrl = (await createOrGetFiscalGoogleSheet({ batchId: parsed.data.batchId, actorId: user.id, recipients: [...to, ...cc] })).url;
+  } catch (error) {
+    console.error("fiscal_google_sheet_delivery_failed", { batchId: parsed.data.batchId, error: error instanceof Error ? error.message : "unknown" });
+    throw new Error("A planilha Google não pôde ser criada. O e-mail fiscal não foi enviado para evitar um faturamento sem o link solicitado.");
   }
-  const body=sheetUrl?`${parsed.data.body.trimEnd()}\n\nPlanilha consolidada do faturamento (somente leitura): ${sheetUrl}`:parsed.data.body;
+  const body=`${parsed.data.body.trimEnd()}\n\nPlanilha consolidada do faturamento (somente leitura): ${sheetUrl}`;
   const result = await getEmailProvider().send({
     to, cc, bcc: [], subject: parsed.data.subject, text: body,
-    attachments: [{ filename: `${batch.batch_number}.xlsx`, content: new Uint8Array(await downloaded.data.arrayBuffer()), contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, { filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
+    attachments: [{ filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
     idempotencyKey: parsed.data.idempotencyKey,
   });
   if (result.provider === "dry-run") {

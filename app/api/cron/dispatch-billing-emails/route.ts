@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 type Schedule = { id:string; billing_id:string; scheduled_by:string; to_addresses:string[]; cc_addresses:string[]; bcc_addresses:string[]; subject:string; body_snapshot:string; document_id:string; idempotency_key:string; billing_documents:{storage_path:string}|{storage_path:string}[]|null; };
 const documentPath=(value:Schedule["billing_documents"])=>Array.isArray(value)?value[0]?.storage_path:value?.storage_path;
+const withGoogleSheetLink=(body:string,url:string)=>{const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*Atenciosamente,\nGESTÃO DE OUTSOURCING \| SERVICIA\s*$/i,`\n\n${link}\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA`);};
 
 export async function GET(request:NextRequest){
   const secret=process.env.CRON_SECRET;
@@ -27,7 +28,7 @@ export async function GET(request:NextRequest){
       try{
         if(await isGoogleSheetsDeliveryReady()){
           const sheet=await createOrGetBillingGoogleSheet({billingId:schedule.billing_id,actorId:schedule.scheduled_by,recipients:[...schedule.to_addresses,...(schedule.cc_addresses??[]),...(schedule.bcc_addresses??[])]});
-          if(!body.includes(sheet.url))body=`${body.trimEnd()}\n\nPlanilha detalhada do Boletim de Medição (somente leitura): ${sheet.url}`;
+          body=withGoogleSheetLink(body,sheet.url);
         }
       }catch(error){
         // A indisponibilidade do Google Sheets não pode impedir a entrega do PDF, mas fica registrada no log da plataforma.
