@@ -26,8 +26,12 @@ export async function createFiscalBatch(formData: FormData) {
   const user = await authorized(); if (!user) return;
   const parsed = createSchema.safeParse({ periodId: formData.get("periodId"), idempotencyKey: formData.get("idempotencyKey") }); if (!parsed.success) return;
   const admin = createAdminClient();
-  const { data, error } = await admin.from("billings").select("id,billing_number,company_id,billing_unit_id,base_amount,debits_amount,credits_amount,discount_amount,final_amount,calculation_hash,billing_items(count)").eq("billing_period_id", parsed.data.periodId).eq("status", "APPROVED").order("billing_number");
+  const [{ data, error }, { data: activeBillings, error: activeError }] = await Promise.all([
+    admin.from("billings").select("id,billing_number,company_id,billing_unit_id,base_amount,debits_amount,credits_amount,discount_amount,final_amount,calculation_hash,billing_items(count)").eq("billing_period_id", parsed.data.periodId).eq("is_active_version", true).eq("status", "APPROVED").order("billing_number"),
+    admin.from("billings").select("id,status").eq("billing_period_id", parsed.data.periodId).eq("is_active_version", true).neq("status", "CANCELLED"),
+  ]);
   if (error || !data?.length) throw new Error("Não há boletins de medição aprovados para consolidar.");
+  if (activeError || !activeBillings?.length || activeBillings.some((billing) => billing.status !== "APPROVED")) throw new Error("O lote fiscal só pode ser criado quando todos os BMs ativos da competência estiverem liberados para o Fiscal.");
   const snapshotHash = createHash("sha256").update(stable(data)).digest("hex");
   const result = await admin.rpc("create_fiscal_batch", { p_period_id: parsed.data.periodId, p_actor_id: user.id, p_idempotency_key: parsed.data.idempotencyKey, p_snapshot_hash: snapshotHash });
   if (result.error) throw new Error("Não foi possível criar o lote fiscal.");
