@@ -9,7 +9,6 @@ import { getCurrentUser } from "@/services/auth/get-current-user";
 import { loadBillingPdfData } from "@/features/billing/pdf/load-billing-pdf-data";
 import { BILLING_PDF_TEMPLATE_VERSION, renderBillingPdf } from "@/features/billing/pdf/render-billing-pdf";
 import { getEmailProvider } from "@/features/email/email-provider";
-import { canReleaseToFiscal, fiscalReleaseAt } from "@/features/billing/domain/fiscal-eligibility";
 import { createOrGetBillingGoogleSheet, isGoogleSheetsDeliveryReady } from "@/lib/google/sheets";
 
 async function authorized() { const user=await getCurrentUser(); return user?.roles.some(role=>role==="ADMIN"||role==="TI_BILLING") ? user : null; }
@@ -32,14 +31,14 @@ export async function generateBillingPdf(formData:FormData){const user=await aut
 
 const sendSchema=z.object({id:z.string().uuid(),idempotencyKey:z.string().uuid(),to:z.string().min(3),cc:z.string(),bcc:z.string(),subject:z.string().trim().min(5).max(240),body:z.string().trim().min(20).max(10000)});
 const addresses=(value:string)=>value.split(/[,;\n]/).map(item=>item.trim().toLowerCase()).filter(Boolean);
-const scheduleSchema=sendSchema.extend({scheduledFor:z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)});
-function parseBrazilSchedule(value:string){return new Date(`${value}:00-03:00`);}
+const scheduleSchema=sendSchema.extend({scheduledDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)});
+function parseBrazilSchedule(value:string){return new Date(`${value}T09:00:00-03:00`);}
 
 export async function scheduleBillingEmail(formData:FormData){
   const user=await authorized();if(!user)throw new Error("Perfil sem permissão para agendar o BM.");
-  const parsed=scheduleSchema.safeParse({id:formData.get("id"),idempotencyKey:formData.get("idempotencyKey"),to:formData.get("to"),cc:formData.get("cc")??"",bcc:formData.get("bcc")??"",subject:formData.get("subject"),body:formData.get("body"),scheduledFor:formData.get("scheduledFor")});
-  if(!parsed.success)throw new Error("Revise data, destinatários, assunto e mensagem do agendamento.");
-  const scheduledAt=parseBrazilSchedule(parsed.data.scheduledFor);if(Number.isNaN(scheduledAt.getTime())||scheduledAt.getTime()<=Date.now()+60_000)throw new Error("Escolha uma data e hora futura, com ao menos um minuto de antecedência.");
+  const parsed=scheduleSchema.safeParse({id:formData.get("id"),idempotencyKey:formData.get("idempotencyKey"),to:formData.get("to"),cc:formData.get("cc")??"",bcc:formData.get("bcc")??"",subject:formData.get("subject"),body:formData.get("body"),scheduledDate:formData.get("scheduledDate")});
+  if(!parsed.success)throw new Error("Revise a data, os destinatários, o assunto e a mensagem do agendamento.");
+  const scheduledAt=parseBrazilSchedule(parsed.data.scheduledDate);if(Number.isNaN(scheduledAt.getTime())||scheduledAt.getTime()<=Date.now()+60_000)throw new Error("Escolha uma data futura. O envio automático ocorre às 09h (Brasília).");
   const to=addresses(parsed.data.to),cc=addresses(parsed.data.cc),bcc=addresses(parsed.data.bcc);const all=[...to,...cc,...bcc];if(!to.length||all.some(value=>!z.string().email().safeParse(value).success))throw new Error("Há um endereço de e-mail inválido.");
   const admin=createAdminClient();const[{data:billing},{data:document}]=await Promise.all([admin.from("billings").select("status,is_active_version").eq("id",parsed.data.id).maybeSingle(),admin.from("billing_documents").select("id").eq("billing_id",parsed.data.id).eq("is_current",true).maybeSingle()]);
   if(!billing||billing.status!=="READY"||!billing.is_active_version)throw new Error("Este BM não está pronto para agendamento.");if(!document)throw new Error("Gere o PDF antes de agendar o envio.");
@@ -81,8 +80,7 @@ export async function approveBillingForFiscal(formData:FormData){
   ]);
   if(!billing||billing.status!=="SENT"||!billing.is_active_version)throw new Error("Somente a versão ativa enviada pode ser liberada para o Fiscal.");
   if(!lastSend?.sent_at)throw new Error("Nenhum envio real confirmado foi encontrado. Simulações não iniciam o prazo fiscal.");
-  if(!canReleaseToFiscal(lastSend.sent_at))throw new Error(`O prazo de 72 horas termina em ${fiscalReleaseAt(lastSend.sent_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}.`);
-  const result=await client.rpc("transition_billing_status",{p_billing_id:parsed.data.id,p_target:"APPROVED",p_reason:"Liberação manual para o Fiscal após 72 horas do último envio real, sem contestação pendente"});
+  const result=await client.rpc("transition_billing_status",{p_billing_id:parsed.data.id,p_target:"APPROVED",p_reason:"Liberação manual para faturamento fiscal após envio real do BM, sem contestação pendente"});
   if(result.error)throw new Error("Não foi possível liberar o BM para o Fiscal.");
   revalidatePath(`/cobrancas/${parsed.data.id}`);revalidatePath("/cobrancas/historico");revalidatePath("/fiscal");
 }
