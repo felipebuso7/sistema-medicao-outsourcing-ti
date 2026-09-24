@@ -26,8 +26,8 @@ export function AppShell({ user, children }: { user: UserContext | null; childre
     <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
       <aside className="hidden min-h-screen bg-[#0c2c3d] px-4 py-6 text-white lg:flex lg:flex-col">
         <Link href="/dashboard" className="mb-8 block px-2 no-underline" aria-label="Oneflow - Gestão de Outsourcing">
-          <span className="block h-11 w-[205px]" aria-hidden="true">
-            <Image src="/images/oneflow-logo-white.png" alt="" width={2172} height={724} priority className="h-11 w-[205px] object-contain" />
+          <span className="block h-[62px] w-[205px]" aria-hidden="true">
+            <Image src="/images/oneflow-logo-white.png" alt="" width={2172} height={724} priority className="h-auto w-[205px]" />
           </span>
           <small className="mt-1 block w-[205px] text-center text-[10px] font-semibold tracking-[.16em] text-slate-300">GESTÃO DE OUTSOURCING</small>
         </Link>

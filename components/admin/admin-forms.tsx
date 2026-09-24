@@ -1,8 +1,9 @@
 "use client";
 import { useActionState, useState } from "react";
-import { invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendEmailConfigurationTest, sendUserPasswordReset, uploadDocumentLogo, type AdminState } from "@/app/(protected)/administracao/actions";
+import { Pencil, Trash2, UserRoundCheck, UserRoundX } from "lucide-react";
+import { deletePlatformUser, invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendEmailConfigurationTest, sendUserPasswordReset, togglePlatformUser, updatePlatformUser, uploadDocumentLogo, type AdminState } from "@/app/(protected)/administracao/actions";
 import { renderEmailTemplate, type EmailTemplate } from "@/features/email/template";
-import { APP_ROLES } from "@/types/auth";
+import { APP_ROLES, roleLabel } from "@/types/auth";
 import type { EmailConfiguration } from "@/features/email/email-provider";
 
 function Feedback({ state }: { state: AdminState }) {
@@ -16,7 +17,7 @@ export function InviteUserForm() {
     <p className="text-sm text-slate-600">Envia um convite real pelo Supabase Auth. Não utiliza o provedor de envio dos BMs e não define senha padrão.</p>
     <label className="block text-sm">Nome<input name="name" required minLength={2} maxLength={160} className={field}/></label>
     <label className="block text-sm">E-mail<input name="email" type="email" required className={field}/></label>
-    <label className="block text-sm">Perfil<select name="role" defaultValue="TI_VIEWER" className={field}>{APP_ROLES.map(role => <option key={role}>{role}</option>)}</select></label>
+    <label className="block text-sm">Perfil<select name="role" defaultValue="TI_VIEWER" className={field}>{APP_ROLES.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}</select></label>
     <p className="text-xs text-slate-500">TI_VIEWER: consulta · TI_BILLING: operação de BMs · FISCAL: faturamento · AUDITOR: auditoria · ADMIN: administração completa.</p>
     <button className={button} disabled={pending || Boolean(state.success)}>{pending ? "Enviando convite..." : "Enviar convite de acesso"}</button><Feedback state={state}/>
   </form>;
@@ -25,6 +26,7 @@ export function UserPasswordResetButton({ userId, email }: { userId: string; ema
   const [state, action, pending] = useActionState(sendUserPasswordReset, {} as AdminState);
   return <form action={action} className="min-w-44 space-y-1"><input type="hidden" name="userId" value={userId}/><input type="hidden" name="email" value={email}/><button className="text-xs font-bold text-[#0c2c3d] underline disabled:opacity-50" disabled={pending}>{pending ? "Enviando..." : "Redefinir senha"}</button><Feedback state={state}/></form>;
 }
+export function PlatformUserActions({userId,name,email,role,active}:{userId:string;name:string;email:string;role:string;active:boolean}){const[editState,editAction,editing]=useActionState(updatePlatformUser,{} as AdminState);const[blockState,blockAction,blocking]=useActionState(togglePlatformUser,{} as AdminState);const[deleteState,deleteAction,deleting]=useActionState(deletePlatformUser,{} as AdminState);return <div className="flex flex-wrap items-center gap-2"><UserPasswordResetButton userId={userId} email={email}/><details><summary className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#0c2c3d] underline"><Pencil className="h-3.5 w-3.5"/>Editar</summary><form action={editAction} className="mt-2 w-64 space-y-2 rounded border bg-white p-3 shadow"><input type="hidden" name="userId" value={userId}/><input name="name" defaultValue={name} className={field}/><input name="email" type="email" defaultValue={email} className={field}/><select name="role" defaultValue={role} className={field}>{APP_ROLES.map(item=><option key={item} value={item}>{roleLabel(item)}</option>)}</select><button disabled={editing} className={button}>{editing?"Salvando...":"Salvar"}</button><Feedback state={editState}/></form></details><form action={blockAction}><input type="hidden" name="userId" value={userId}/><input type="hidden" name="active" value={String(!active)}/><button title={active?"Bloquear usuário":"Desbloquear usuário"} disabled={blocking} className="rounded border p-1.5 text-[#0c2c3d] disabled:opacity-50">{active?<UserRoundX className="h-4 w-4"/>:<UserRoundCheck className="h-4 w-4"/>}</button><Feedback state={blockState}/></form><form action={deleteAction} onSubmit={event=>{if(!window.confirm(`Excluir definitivamente o usuário ${name}? Esta ação não pode ser desfeita.`))event.preventDefault();}}><input type="hidden" name="userId" value={userId}/><button title="Excluir usuário" disabled={deleting} className="rounded border border-red-200 p-1.5 text-red-700 disabled:opacity-50"><Trash2 className="h-4 w-4"/></button><Feedback state={deleteState}/></form></div>}
 export function AccessRequestReview({ requestId }: { requestId: string }) {
   const [state, action, pending] = useActionState(reviewAccessRequest, {} as AdminState);
   return <form action={action} className="space-y-2"><input type="hidden" name="requestId" value={requestId}/><select name="role" defaultValue="TI_VIEWER" className={field}>{APP_ROLES.map(role => <option key={role}>{role}</option>)}</select><div className="flex gap-2"><button name="decision" value="APPROVE" disabled={pending} className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Aprovar e convidar</button><button name="decision" value="REJECT" disabled={pending} className="rounded border border-red-300 px-3 py-1.5 text-xs font-bold text-red-700 disabled:opacity-50">Rejeitar</button></div><Feedback state={state}/></form>;

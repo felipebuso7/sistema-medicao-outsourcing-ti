@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/services/auth/get-current-user";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { loadBmTemplate } from "@/services/email/load-bm-template";
-import { AccessRequestReview, BmTemplateForm, DocumentLogoForm, EmailConfigurationTest, InviteUserForm, UserPasswordResetButton } from "@/components/admin/admin-forms";
+import { AccessRequestReview, BmTemplateForm, DocumentLogoForm, EmailConfigurationTest, InviteUserForm, PlatformUserActions } from "@/components/admin/admin-forms";
 import { getEmailConfiguration } from "@/features/email/email-provider";
 import { isGoogleOAuthConfigured } from "@/lib/google/oauth";
 
@@ -36,7 +36,7 @@ export default async function AdministrationPage({ searchParams }: { searchParam
     <section className="overflow-x-auto rounded-xl border bg-white p-5"><h2 className="mb-4 text-lg font-bold">Usuários da plataforma</h2>
       {users.error || profiles.error || roles.error ? <p role="alert" className="text-red-800">Não foi possível carregar todos os dados de usuários. Atualize a página.</p> : <table className="w-full text-left text-sm"><thead><tr>{["Nome", "E-mail", "Perfis", "Situação", "Último acesso", "Ações"].map(label => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{(users.data?.users ?? []).map(user => {
         const profile = profiles.data?.find(row => row.id === user.id);
-        return <tr className="border-t" key={user.id}><td className="p-3">{profile?.full_name ?? "Sem perfil"}</td><td className="p-3">{user.email}</td><td className="p-3">{roles.data?.filter(row => row.user_id === user.id).map(row => row.role).join(", ") || "Sem permissão atribuída"}</td><td className="p-3">{!profile ? "Cadastro incompleto" : !profile.active ? "Inativo" : !user.email_confirmed_at ? "Aguardando confirmação" : "Ativo"}</td><td className="p-3">{user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "Nunca"}</td><td className="p-3">{user.email ? <UserPasswordResetButton userId={user.id} email={user.email}/> : "—"}</td></tr>;
+        const role=roles.data?.find(row=>row.user_id===user.id)?.role??"TI_VIEWER";return <tr className="border-t" key={user.id}><td className="p-3">{profile?.full_name ?? "Sem perfil"}</td><td className="p-3">{user.email}</td><td className="p-3">{roles.data?.filter(row => row.user_id === user.id).map(row => row.role).join(", ") || "Sem permissão atribuída"}</td><td className="p-3">{!profile ? "Cadastro incompleto" : !profile.active ? "Inativo" : !user.email_confirmed_at ? "Aguardando confirmação" : "Ativo"}</td><td className="p-3">{user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "Nunca"}</td><td className="p-3">{user.email ? <PlatformUserActions userId={user.id} name={profile?.full_name??user.email} email={user.email} role={role} active={profile?.active??false}/> : "—"}</td></tr>;
       })}</tbody></table>}
       <div className="mt-4 flex gap-4 text-sm">{page > 1 && <Link className="underline" href={`/administracao?page=${page - 1}`}>Anterior</Link>}<span>Página {page}</span>{ids.length === 50 && <Link className="underline" href={`/administracao?page=${page + 1}`}>Próxima</Link>}</div>
     </section>
