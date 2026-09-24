@@ -25,15 +25,16 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const today = new Date().toISOString().slice(0, 10);
-  const [latestImport, assetTypes, pricingRules, units, contacts, billingCount] = await Promise.all([
+  const [latestImport, assetTypes, pricingRules, units, contacts, billingCount, scheduledEmailHealth] = await Promise.all([
     client.from("inventory_imports").select("id,status,started_at,received_count,inserted_count,updated_count,unchanged_count,error_count").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     client.from("asset_types").select("id,display_name").eq("active", true).order("display_name"),
     client.from("pricing_rules").select("asset_type_id,billing_enabled,monthly_price,effective_from,effective_to").lte("effective_from", today).or(`effective_to.is.null,effective_to.gte.${today}`),
     client.from("billing_units").select("id").eq("active", true).eq("billing_enabled", true),
     client.from("billing_contacts").select("billing_unit_id").eq("active", true).eq("send_measurement", true),
     client.from("billings").select("id", { count: "exact", head: true }),
+    client.from("billing_email_schedules").select("status,attempt_count", { count: "exact" }).in("status", ["PENDING", "PROCESSING", "FAILED"]),
   ]);
-  for (const result of [latestImport, assetTypes, pricingRules, units, contacts, billingCount]) {
+  for (const result of [latestImport, assetTypes, pricingRules, units, contacts, billingCount, scheduledEmailHealth]) {
     if (result.error) throw new Error("Falha ao consultar os indicadores de prontidão.");
   }
 
@@ -100,6 +101,12 @@ async function main() {
       billableDepartmentsWithEmail: billableUnits.filter(unit => coveredUnits.has(unit.id)).length,
     },
     billings: { total: billingCount.count ?? 0 },
+    emailScheduling: {
+      pending: (scheduledEmailHealth.data ?? []).filter(row => row.status === "PENDING").length,
+      processing: (scheduledEmailHealth.data ?? []).filter(row => row.status === "PROCESSING").length,
+      terminalFailures: (scheduledEmailHealth.data ?? []).filter(row => row.status === "FAILED").length,
+      maxAttemptsObserved: Math.max(0, ...(scheduledEmailHealth.data ?? []).map(row => row.attempt_count ?? 0)),
+    },
   }, null, 2));
 }
 

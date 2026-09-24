@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { getEmailProvider } from "@/features/email/email-provider";
+import { getEmailProvider, type EmailResult } from "@/features/email/email-provider";
 import { renderFiscalXlsx } from "@/features/fiscal/render-fiscal-xlsx";
 import { renderFiscalPdf } from "@/features/fiscal/render-fiscal-pdf";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -99,11 +99,18 @@ export async function sendFiscalEmail(formData: FormData) {
     throw new Error("A planilha Google não pôde ser criada. O e-mail fiscal não foi enviado para evitar um faturamento sem o link solicitado.");
   }
   const body=`${parsed.data.body.trimEnd()}\n\nPlanilha consolidada do faturamento (somente leitura): ${sheetUrl}`;
-  const result = await getEmailProvider().send({
-    to, cc, bcc: [], subject: parsed.data.subject, text: body,
-    attachments: [{ filename: `${batch.batch_number}.xlsx`, content: new Uint8Array(await downloadedXlsx.data.arrayBuffer()), contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, { filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
-    idempotencyKey: parsed.data.idempotencyKey,
-  });
+  let result: EmailResult;
+  try {
+    result = await getEmailProvider().send({
+      to, cc, bcc: [], subject: parsed.data.subject, text: body,
+      attachments: [{ filename: `${batch.batch_number}.xlsx`, content: new Uint8Array(await downloadedXlsx.data.arrayBuffer()), contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, { filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
+      idempotencyKey: parsed.data.idempotencyKey,
+    });
+  } catch (error) {
+    await admin.from("email_delivery_attempts").insert({ fiscal_batch_id: parsed.data.batchId, provider: "unconfirmed", outcome: "FAILED", error_message: (error instanceof Error ? error.message : "Falha desconhecida no provedor.").slice(0, 1000) });
+    throw error;
+  }
+  await admin.from("email_delivery_attempts").insert({ fiscal_batch_id: parsed.data.batchId, provider: result.provider, outcome: "SUCCESS", provider_message_id: result.messageId });
   if (result.provider === "dry-run") {
     const simulated = await admin.from("fiscal_email_logs").insert({ fiscal_batch_id: parsed.data.batchId, idempotency_key: parsed.data.idempotencyKey, to_addresses: to, cc_addresses: cc, subject: parsed.data.subject, body_snapshot: body, xlsx_document_id: document.id, status: "SUCCESS", provider: result.provider, provider_message_id: result.messageId, requested_by: user.id, sent_at: result.acceptedAt });
     if (simulated.error) throw new Error("A simulação ocorreu, mas a evidência não pôde ser registrada.");

@@ -8,8 +8,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/services/auth/get-current-user";
 import { loadBillingPdfData } from "@/features/billing/pdf/load-billing-pdf-data";
 import { BILLING_PDF_TEMPLATE_VERSION, renderBillingPdf } from "@/features/billing/pdf/render-billing-pdf";
-import { getEmailProvider } from "@/features/email/email-provider";
+import { getEmailProvider, type EmailResult } from "@/features/email/email-provider";
 import { createOrGetBillingGoogleSheet, isGoogleSheetsDeliveryReady } from "@/lib/google/sheets";
+import { canReleaseToFiscal } from "@/features/billing/domain/fiscal-eligibility";
 
 async function authorized() { const user=await getCurrentUser(); return user?.roles.some(role=>role==="ADMIN"||role==="TI_BILLING") ? user : null; }
 const cancelSchema=z.object({id:z.string().uuid(),reason:z.string().trim().min(3).max(500)});
@@ -60,7 +61,14 @@ export async function sendBillingEmail(formData:FormData){
     console.error("billing_google_sheet_delivery_failed",{billingId:parsed.data.id,error:error instanceof Error?error.message:"unknown"});
   }
   const body=sheetUrl?withGoogleSheetLink(parsed.data.body,sheetUrl):parsed.data.body;
-  const result=await getEmailProvider().send({to,cc,bcc,subject:parsed.data.subject,text:body,attachments:[{filename:`${billing.billing_number}.pdf`,content,contentType:"application/pdf"}],idempotencyKey:parsed.data.idempotencyKey});
+  let result: EmailResult;
+  try{
+    result=await getEmailProvider().send({to,cc,bcc,subject:parsed.data.subject,text:body,attachments:[{filename:`${billing.billing_number}.pdf`,content,contentType:"application/pdf"}],idempotencyKey:parsed.data.idempotencyKey});
+  }catch(error){
+    await admin.from("email_delivery_attempts").insert({billing_id:parsed.data.id,provider:"unconfirmed",outcome:"FAILED",error_message:(error instanceof Error?error.message:"Falha desconhecida no provedor.").slice(0,1000)});
+    throw error;
+  }
+  await admin.from("email_delivery_attempts").insert({billing_id:parsed.data.id,provider:result.provider,outcome:"SUCCESS",provider_message_id:result.messageId});
   if(result.provider==="dry-run"){
     const simulated=await admin.from("email_logs").insert({billing_id:parsed.data.id,idempotency_key:parsed.data.idempotencyKey,to_addresses:to,cc_addresses:cc,bcc_addresses:bcc,subject:parsed.data.subject,body_snapshot:body,attachment_document_id:document.id,status:"SUCCESS",provider:result.provider,provider_message_id:result.messageId,requested_by:user.id,sent_at:new Date().toISOString()});
     if(simulated.error)throw new Error("A simulação ocorreu, mas a evidência não pôde ser registrada.");
@@ -81,7 +89,8 @@ export async function approveBillingForFiscal(formData:FormData){
   ]);
   if(!billing||billing.status!=="SENT"||!billing.is_active_version)throw new Error("Somente a versão ativa enviada pode ser liberada para o Fiscal.");
   if(!lastSend?.sent_at)throw new Error("Nenhum envio real confirmado foi encontrado. Simulações não iniciam o prazo fiscal.");
-  const result=await client.rpc("transition_billing_status",{p_billing_id:parsed.data.id,p_target:"APPROVED",p_reason:"Liberação manual para faturamento fiscal após envio real do BM, sem contestação pendente"});
-  if(result.error)throw new Error("Não foi possível liberar o BM para o Fiscal.");
+  if(!canReleaseToFiscal(lastSend.sent_at))throw new Error("Este BM ainda está no prazo de 3 dias para contestação. A liberação fiscal estará disponível após o prazo informado na tela.");
+  const result=await createAdminClient().rpc("approve_billing_for_fiscal",{p_billing_id:parsed.data.id,p_actor_id:user.id});
+  if(result.error)throw new Error("Não foi possível liberar o BM para o Fiscal. Confirme se o prazo de contestação terminou.");
   revalidatePath(`/cobrancas/${parsed.data.id}`);revalidatePath("/cobrancas/historico");revalidatePath("/fiscal");
 }
