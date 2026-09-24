@@ -29,4 +29,20 @@ describe("prévia mensal por departamento", () => {
   it("não mede entrega posterior à competência", () => {
     expect(buildBillingPreview({ ...input, assets: [{ ...asset, deliveredAt: "2026-09-01" }] })).toMatchObject({ charged: 0, issues: [], groups: [] });
   });
+  it("não cobra duas vezes o ativo legado quando a versão com ID externo existe", () => {
+    const result = buildBillingPreview({ ...input, assets: [
+      { ...asset, id: "legacy", externalAssetId: null },
+      { ...asset, id: "milldesk-id", externalAssetId: "88620" },
+    ] });
+    expect(result).toMatchObject({ analyzed: 1, charged: 1 });
+    expect(result.groups[0].items.map(item => item.asset.id)).toEqual(["milldesk-id"]);
+  });
+  it("não combina ativos diferentes que só compartilham o serial", () => {
+    const result = buildBillingPreview({ ...input, assets: [
+      { ...asset, id: "legacy", externalAssetId: null },
+      { ...asset, id: "current", externalAssetId: "90436" },
+      { ...asset, id: "other", externalAssetId: "90073", hostname: "NB-OUTRO" },
+    ] });
+    expect(result).toMatchObject({ analyzed: 2, charged: 2 });
+  });
 });
