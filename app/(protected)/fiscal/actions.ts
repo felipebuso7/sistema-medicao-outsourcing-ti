@@ -9,13 +9,13 @@ import { renderFiscalPdf } from "@/features/fiscal/render-fiscal-pdf";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/services/auth/get-current-user";
 import { createOrGetFiscalGoogleSheet } from "@/lib/google/fiscal-sheets";
+import { buildFiscalPreviewSnapshot, fiscalPreviewHash, type FiscalPreviewAsset, type FiscalPreviewBilling } from "@/features/fiscal/fiscal-preview";
 
 const createSchema = z.object({ periodId: z.string().uuid(), idempotencyKey: z.string().uuid() });
 const batchSchema = z.object({ batchId: z.string().uuid() });
 const closeSchema = z.object({ batchId: z.string().uuid(), idempotencyKey: z.string().uuid(), confirmation: z.literal("CLOSE") });
 const sendSchema = z.object({ batchId: z.string().uuid(), idempotencyKey: z.string().uuid(), to: z.string().min(3), cc: z.string(), subject: z.string().trim().min(5).max(240), body: z.string().trim().min(20).max(10_000) });
 const addresses = (value: string) => value.split(/[,;\n]/).map((item) => item.trim().toLowerCase()).filter(Boolean);
-const stable = (value: unknown): string => Array.isArray(value) ? `[${value.map(stable).join(",")}]` : value && typeof value === "object" ? `{${Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`).join(",")}}` : JSON.stringify(value);
 
 async function authorized() {
   const user = await getCurrentUser();
@@ -27,12 +27,16 @@ export async function createFiscalBatch(formData: FormData) {
   const parsed = createSchema.safeParse({ periodId: formData.get("periodId"), idempotencyKey: formData.get("idempotencyKey") }); if (!parsed.success) return;
   const admin = createAdminClient();
   const [{ data, error }, { data: activeBillings, error: activeError }] = await Promise.all([
-    admin.from("billings").select("id,billing_number,company_id,billing_unit_id,base_amount,debits_amount,credits_amount,discount_amount,final_amount,calculation_hash,billing_items(count)").eq("billing_period_id", parsed.data.periodId).eq("is_active_version", true).eq("status", "APPROVED").order("billing_number"),
+    admin.from("billings").select("id,billing_number,company_id,billing_unit_id,base_amount,debits_amount,credits_amount,discount_amount,final_amount,calculation_hash,companies(name),billing_units(name),billing_items(count)").eq("billing_period_id", parsed.data.periodId).eq("is_active_version", true).eq("status", "APPROVED").order("billing_number"),
     admin.from("billings").select("id,status").eq("billing_period_id", parsed.data.periodId).eq("is_active_version", true).neq("status", "CANCELLED"),
   ]);
   if (error || !data?.length) throw new Error("Não há boletins de medição aprovados para consolidar.");
   if (activeError || !activeBillings?.length || activeBillings.some((billing) => billing.status !== "APPROVED")) throw new Error("O lote fiscal só pode ser criado quando todos os BMs ativos da competência estiverem liberados para o Fiscal.");
-  const snapshotHash = createHash("sha256").update(stable(data)).digest("hex");
+  const previewBillings=(data??[]).map(row=>({id:row.id,billingNumber:row.billing_number,status:"APPROVED",company:(Array.isArray(row.companies)?row.companies[0]:row.companies)?.name??"Empresa",billingUnit:(Array.isArray(row.billing_units)?row.billing_units[0]:row.billing_units)?.name??"Departamento",assetCount:row.billing_items?.[0]?.count??0,finalAmount:Number(row.final_amount),calculationHash:row.calculation_hash})) as FiscalPreviewBilling[];
+  const {data:assetRows,error:assetsError}=await admin.from("billing_items").select("billing_id,hostname_snapshot,serial_snapshot,employee_snapshot,patrimony_snapshot,model_snapshot,final_amount").in("billing_id",previewBillings.map(item=>item.id));
+  if(assetsError)throw new Error("Não foi possível validar os ativos da prévia fiscal.");
+  const previewAssets=(assetRows??[]).map(item=>({billingId:item.billing_id,hostname:item.hostname_snapshot,serial:item.serial_snapshot,employee:item.employee_snapshot,patrimony:item.patrimony_snapshot,model:item.model_snapshot,finalAmount:Number(item.final_amount)})) as FiscalPreviewAsset[];
+  const snapshotHash=fiscalPreviewHash(buildFiscalPreviewSnapshot(previewBillings,previewAssets));
   const result = await admin.rpc("create_fiscal_batch", { p_period_id: parsed.data.periodId, p_actor_id: user.id, p_idempotency_key: parsed.data.idempotencyKey, p_snapshot_hash: snapshotHash });
   if (result.error) throw new Error("Não foi possível criar o lote fiscal.");
   revalidatePath("/fiscal");
