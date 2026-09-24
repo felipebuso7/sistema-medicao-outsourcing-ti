@@ -11,6 +11,20 @@ import { getEmailConfiguration, getEmailProvider } from "@/features/email/email-
 import { buildPlatformAccessEmail } from "@/features/email/platform-access-email";
 
 export type AdminState = { error?: string; success?: string; version?: number };
+export async function uploadDocumentLogo(_: AdminState, data: FormData): Promise<AdminState> {
+  const actor = await getCurrentUser();
+  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  const file = data.get("logo");
+  if (!(file instanceof File) || file.size === 0) return { error: "Selecione o arquivo PNG do logo." };
+  if (file.type !== "image/png") return { error: "Use um arquivo PNG, de preferência com fundo transparente." };
+  if (file.size > 2 * 1024 * 1024) return { error: "O logo deve ter no máximo 2 MB." };
+  const admin = createAdminClient();
+  const uploaded = await admin.storage.from("branding-assets").upload("document-logo.png", new Uint8Array(await file.arrayBuffer()), { contentType: "image/png", upsert: true });
+  if (uploaded.error) return { error: "Não foi possível salvar o logo. Confirme se a configuração de branding está aplicada." };
+  await admin.from("audit_logs").insert({ user_id: actor.id, action: "DOCUMENT_LOGO_UPDATED", entity_type: "document_branding", metadata: { filename: file.name, size: file.size } });
+  revalidatePath("/administracao");
+  return { success: "Logo institucional atualizado. Ele será aplicado aos próximos PDFs de BM e faturamento fiscal; documentos já emitidos permanecem inalterados." };
+}
 export async function saveBmTemplate(_: AdminState, data: FormData): Promise<AdminState> {
   const actor = await getCurrentUser();
   if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };

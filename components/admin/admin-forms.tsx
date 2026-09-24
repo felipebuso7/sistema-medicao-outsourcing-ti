@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useState } from "react";
-import { invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendEmailConfigurationTest, sendUserPasswordReset, type AdminState } from "@/app/(protected)/administracao/actions";
+import { invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendEmailConfigurationTest, sendUserPasswordReset, uploadDocumentLogo, type AdminState } from "@/app/(protected)/administracao/actions";
 import { renderEmailTemplate, type EmailTemplate } from "@/features/email/template";
 import { APP_ROLES } from "@/types/auth";
 import type { EmailConfiguration } from "@/features/email/email-provider";
@@ -34,6 +34,10 @@ export function EmailConfigurationTest({ configuration }: { configuration: Email
   const { ready, provider, mode, missing } = configuration;
   const requirement = mode === "resend" ? "RESEND_API_KEY, RESEND_FROM e ADMIN_NOTIFICATION_EMAIL" : "SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM e ADMIN_NOTIFICATION_EMAIL";
   return <form action={action} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="text-lg font-bold">Envio real dos BMs</h2><p className="text-sm text-slate-600">As credenciais ficam somente nas variáveis criptografadas da Vercel; elas não são digitadas nem exibidas dentro do sistema.</p><p className={`rounded-lg p-3 text-sm ${ready ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{ready ? `${provider} configurado. Execute o teste antes do primeiro fechamento.` : mode === "dry-run" ? "Modo atual: simulação. Para ativar o envio real, defina EMAIL_MODE como smtp ou resend e publique novamente." : `Faltam: ${missing.join(", ")}.`}</p>{!ready ? <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong>Configuração exigida:</strong> {requirement}. Depois de salvar na Vercel, faça um novo deploy e volte aqui para testar. O botão só é habilitado quando o ambiente está pronto para um envio real.</div> : null}<button className={button} disabled={pending || !ready}>{pending ? "Testando..." : "Enviar e-mail de teste"}</button><Feedback state={state}/></form>;
+}
+export function DocumentLogoForm({ customized }: { customized: boolean }) {
+  const [state, action, pending] = useActionState(uploadDocumentLogo, {} as AdminState);
+  return <form action={action} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="text-lg font-bold">Logo dos documentos</h2><p className="text-sm text-slate-600">Este logo aparece somente nos próximos PDFs do Boletim de Medição e do faturamento fiscal. O logo Oneflow do menu não é alterado.</p><p className={`rounded-lg p-3 text-sm ${customized ? "bg-emerald-50 text-emerald-800" : "bg-slate-50 text-slate-700"}`}>{customized ? "Logo personalizado ativo para documentos." : "Usando o logo institucional padrão da Servicia."}</p><label className="block text-sm">Novo logo institucional (PNG, até 2 MB)<input name="logo" type="file" accept="image/png" required className={field}/></label><p className="text-xs text-slate-500">Recomendado: PNG horizontal com fundo transparente.</p><button className={button} disabled={pending}>{pending ? "Enviando..." : "Atualizar logo dos documentos"}</button><Feedback state={state}/></form>;
 }
 export function BmTemplateForm({ template, version, available }: { template: EmailTemplate; version: number; available: boolean }) {
   const [state, action, pending] = useActionState(saveBmTemplate, {} as AdminState);

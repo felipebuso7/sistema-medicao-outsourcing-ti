@@ -1,6 +1,5 @@
-import {readFile} from "node:fs/promises";
-import {join} from "node:path";
 import {PDFDocument, StandardFonts, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFImage, type PDFPage} from "pdf-lib";
+import {loadDocumentLogo} from "@/features/branding/document-logo";
 
 export const BILLING_PDF_TEMPLATE_VERSION = "boletim-medicao-pdf-v6";
 
@@ -48,10 +47,11 @@ export async function renderBillingPdf(data: BillingPdfData) {
   pdf.setCreator(BILLING_PDF_TEMPLATE_VERSION);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const logo = await pdf.embedPng(await readFile(join(process.cwd(), "public", "images", "servicia-facilities-logo.png")));
+  const sourceLogo = await loadDocumentLogo();
+  const logo = await pdf.embedPng(sourceLogo.bytes);
 
-  drawSummary(pdf, data, regular, bold, logo);
-  drawDetails(pdf, data, regular, bold, logo);
+  drawSummary(pdf, data, regular, bold, logo, sourceLogo.custom);
+  drawDetails(pdf, data, regular, bold, logo, sourceLogo.custom);
 
   const pages = pdf.getPages();
   pages.forEach((page, index) => {
@@ -61,12 +61,12 @@ export async function renderBillingPdf(data: BillingPdfData) {
   return pdf.save();
 }
 
-function drawSummary(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, bold: PDFFont, logo: PDFImage) {
+function drawSummary(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, bold: PDFFont, logo: PDFImage, customLogo: boolean) {
   let page = pdf.addPage(A4);
   const {referenceYear: year, referenceMonth: month} = data;
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const mm = String(month).padStart(2, "0");
-  header(page, "BOLETIM DE MEDIÇÃO", data.billingNumber, bold, regular, logo);
+  header(page, "BOLETIM DE MEDIÇÃO", data.billingNumber, bold, regular, logo, customLogo);
   let y = 735;
   const meta = [
     ["EMPRESA", data.companyName], ["DEPARTAMENTO", data.unitName],
@@ -92,7 +92,7 @@ function drawSummary(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, b
     if (y < 355) {
       page.drawText("Resumo continua na próxima página.", {x: 42, y: 320, size: 8, font: regular, color: slate});
       page = pdf.addPage(A4);
-      header(page, "RESUMO POR TIPO - CONTINUAÇÃO", data.billingNumber, bold, regular, logo);
+      header(page, "RESUMO POR TIPO - CONTINUAÇÃO", data.billingNumber, bold, regular, logo, customLogo);
       y = 710;
       tableBar(page, y, ["TIPO", "QTD.", "VALOR MENSAL", "PROPORCIONAL", "TOTAL MEDIDO"], [48, 295, 352, 432, 494], bold);
       y -= 22;
@@ -121,7 +121,7 @@ function drawSummary(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, b
   page.drawText("Servicia Facilities Services", {x: 42, y: 52, size: 8, font: bold, color: navy});
 }
 
-function drawDetails(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, bold: PDFFont, logo: PDFImage) {
+function drawDetails(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, bold: PDFFont, logo: PDFImage, customLogo: boolean) {
   let page: PDFPage;
   let y = 0;
   let first = 0;
@@ -133,7 +133,7 @@ function drawDetails(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, b
     page = pdf.addPage(LANDSCAPE);
     first = index + 1;
     last = first;
-    header(page, "DETALHAMENTO DOS ATIVOS", `${data.billingNumber} - ${data.unitName}`, bold, regular, logo);
+    header(page, "DETALHAMENTO DOS ATIVOS", `${data.billingNumber} - ${data.unitName}`, bold, regular, logo, customLogo);
     y = 486;
     tableBar(page, y, ["COLABORADOR", "HOSTNAME", "SERIAL", "TIPO", "ENTREGA", "DIAS", "MENSAL", "PROP.", "AJUSTES", "TOTAL"], xs, bold, 777);
     y -= 22;
@@ -184,16 +184,17 @@ export function wrapPdfText(value: string, width: number, font: PDFFont, size: n
   return lines;
 }
 
-function header(page: PDFPage, title: string, subtitle: string, bold: PDFFont, regular: PDFFont, logo: PDFImage) {
+function header(page: PDFPage, title: string, subtitle: string, bold: PDFFont, regular: PDFFont, logo: PDFImage, customLogo: boolean) {
   const {width, height} = page.getSize();
   page.drawRectangle({x: 0, y: height - 36, width, height: 36, color: navy});
-  drawServiciaLogo(page, logo, 42, height - 30, 112, 22);
+  drawDocumentLogo(page, logo, 42, height - 30, 112, 22, customLogo);
   page.drawText("GESTÃO DE OUTSOURCING", {x: 170, y: height - 23, size: 9, font: bold, color: white});
   page.drawText(title, {x: 42, y: height - 75, size: 18, font: bold, color: navy});
   page.drawText(fit(subtitle, 95), {x: 42, y: height - 94, size: 9, font: regular, color: slate});
 }
 
-function drawServiciaLogo(page: PDFPage, logo: PDFImage, x: number, y: number, width: number, height: number) {
+function drawDocumentLogo(page: PDFPage, logo: PDFImage, x: number, y: number, width: number, height: number, customLogo: boolean) {
+  if (customLogo) { const fitted = logo.scaleToFit(width, height); page.drawImage(logo, {x, y: y + (height - fitted.height) / 2, width: fitted.width, height: fitted.height}); return; }
   // The official transparent source has large margins. Clip at render time so the source file remains untouched.
   const source = {width: 3508, height: 2481, left: 520, top: 1038, right: 2812, bottom: 1444};
   const scale = Math.min(width / (source.right - source.left), height / (source.bottom - source.top));
