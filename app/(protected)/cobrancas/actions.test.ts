@@ -38,6 +38,13 @@ describe("geração de BM", () => {
     expect((await generateBillings({}, form())).error).toContain("pendência");
     data.preview.issues = []; data.contacts = []; expect((await generateBillings({}, form())).success).toContain("1 boletim"); expect(mocks.rpc).toHaveBeenCalled();
   });
+  it("deduplica o mesmo destinatário antes de salvar o BM", async () => {
+    const data = preview();
+    data.contacts.push({ id: "contact-duplicate", billing_unit_id: "unit", type: "TO", name: "Duplicado", email: "TESTE@EXAMPLE.COM" });
+    mocks.preview.mockResolvedValue(data);
+    await generateBillings({}, form());
+    expect(mocks.rpc).toHaveBeenCalledWith("generate_billing_transaction", expect.objectContaining({ p_recipients: [{ sourceContactId: "contact", type: "TO", name: "Teste", email: "teste@example.com" }] }));
+  });
   it("preserva boletim ativo existente", async () => {
     mocks.existing.mockResolvedValue({ data: { id: "bm" }, error: null });
     expect((await generateBillings({}, form())).success).toContain("1 já existente"); expect(mocks.rpc).not.toHaveBeenCalled();
