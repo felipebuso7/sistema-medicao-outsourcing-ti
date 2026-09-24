@@ -7,6 +7,7 @@ export type EmailMessage = {
   bcc: string[];
   subject: string;
   text: string;
+  html?: string;
   attachments: Array<{ filename: string; content: Uint8Array; contentType: string }>;
   idempotencyKey: string;
 };
@@ -59,7 +60,7 @@ export class SmtpEmailProvider implements EmailProvider {
       bcc: message.bcc,
       subject: message.subject,
       text: signedText,
-      html: renderServiciaEmailHtml(signedText),
+      html: message.html ?? renderServiciaEmailHtml(signedText),
       attachments: message.attachments.map(attachment => ({ filename: attachment.filename, content: Buffer.from(attachment.content), contentType: attachment.contentType })),
       headers: { "X-Servicia-Idempotency-Key": message.idempotencyKey },
       messageId: `<${message.idempotencyKey}@${domain}>`,
@@ -89,7 +90,7 @@ export class ResendEmailProvider implements EmailProvider {
         bcc: message.bcc.length ? message.bcc : undefined,
         subject: message.subject,
         text: signedText,
-        html: renderServiciaEmailHtml(signedText),
+        html: message.html ?? renderServiciaEmailHtml(signedText),
         attachments: message.attachments.map(attachment => ({ filename: attachment.filename, content: Buffer.from(attachment.content).toString("base64") })),
       }),
       signal: AbortSignal.timeout(30_000),
