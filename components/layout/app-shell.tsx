@@ -47,7 +47,7 @@ export function AppShell({ user, children }: { user: UserContext | null; childre
       </aside>
       <div className="min-w-0">
         <header className="flex h-20 items-center justify-between border-b border-slate-200 bg-white px-5 md:px-8">
-          <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#ef762f]">SERVICIA</p><h1 className="mt-1 text-xl font-bold">{current}</h1></div>
+          <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#ef762f]">SERVICIA FACILITIES SERVICES</p><h1 className="mt-1 text-xl font-bold">{current}</h1></div>
           <div className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"><ShieldCheck className="h-4 w-4" /> Ambiente protegido</div>
         </header>
         <main className="p-5 md:p-8">{children}</main>
