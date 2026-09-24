@@ -21,9 +21,12 @@ export async function googleAccessToken(){
 export async function googleFetch(url:string, token:string, init:RequestInit={}){const response=await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...init.headers},cache:"no-store"});if(!response.ok)throw new Error(`Google Sheets recusou a operação (HTTP ${response.status}).`);return response.json() as Promise<Record<string,unknown>>;}
 export async function shareGoogleReadOnly(spreadsheetId:string,token:string,recipients:string[]){
   const emails=[...new Set(recipients.map(value=>value.trim().toLowerCase()).filter(Boolean))];
-  if(!emails.length)return;
-  const existing=await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions?fields=permissions(id,emailAddress,role)`,token);
-  const granted=new Set(((existing.permissions as {emailAddress?:string}[]|undefined)??[]).map(permission=>permission.emailAddress?.toLowerCase()).filter(Boolean));
+  const existing=await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions?fields=permissions(id,emailAddress,role,type)`,token);
+  const permissions=(existing.permissions as {id?:string;emailAddress?:string;role?:string;type?:string}[]|undefined)??[];
+  const publicLink=permissions.find(permission=>permission.type==="anyone");
+  if(!publicLink)await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions?sendNotificationEmail=false`,token,{method:"POST",body:JSON.stringify({type:"anyone",role:"reader",allowFileDiscovery:false})});
+  else if(publicLink.role!=="reader"&&publicLink.id)await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions/${publicLink.id}`,token,{method:"PATCH",body:JSON.stringify({role:"reader",allowFileDiscovery:false})});
+  const granted=new Set(permissions.map(permission=>permission.emailAddress?.toLowerCase()).filter(Boolean));
   for(const email of emails){
     if(granted.has(email))continue;
     await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions?sendNotificationEmail=false`,token,{method:"POST",body:JSON.stringify({type:"user",role:"reader",emailAddress:email})});

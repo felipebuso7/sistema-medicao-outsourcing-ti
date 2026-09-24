@@ -65,3 +65,21 @@ export async function approveAdjustment(formData: FormData) {
   const id = z.string().uuid().safeParse(formData.get("id")); if (!id.success) return;
   const supabase = await createClient(); await supabase.rpc("transition_adjustment", { p_adjustment_id: id.data, p_target: "APPROVED", p_reason: null }); revalidatePath("/ajustes");
 }
+
+const manageSchema=z.object({id:z.string().uuid(),type:z.enum(["DEBIT","CREDIT"]),reason:z.string().trim().min(2).max(160),description:z.string().trim().max(2_000),amount:z.string()});
+export async function updateAdjustment(formData:FormData){
+  const user=await getCurrentUser();if(!user||!user.roles.some(role=>role==="ADMIN"||role==="TI_BILLING"))throw new Error("Perfil sem permissão.");
+  const parsed=manageSchema.safeParse({id:formData.get("id"),type:formData.get("type"),reason:formData.get("reason"),description:formData.get("description")??"",amount:formData.get("amount")});if(!parsed.success)throw new Error(parsed.error.issues[0]?.message??"Dados inválidos.");
+  let amount:string;try{amount=parseBrlInput(parsed.data.amount);}catch{throw new Error("Informe um valor válido.");}
+  const supabase=await createClient();const current=await supabase.from("billing_adjustments").select("description").eq("id",parsed.data.id).maybeSingle();if(current.error||!current.data)throw new Error("Ajuste não encontrado.");
+  const marker=current.data.description.match(/^\[DATA_AJUSTE:\d{4}-\d{2}-\d{2}\]\s*/)?.[0]??"";
+  const result=await supabase.rpc("update_pending_adjustment",{p_adjustment_id:parsed.data.id,p_type:parsed.data.type,p_reason:parsed.data.reason,p_description:`${marker}${parsed.data.description||parsed.data.reason}`,p_amount:amount});
+  if(result.error)throw new Error("Não foi possível editar este ajuste. Ele pode já estar contabilizado em um BM.");
+  revalidatePath("/ajustes");revalidatePath("/cobrancas");
+}
+export async function cancelAdjustment(formData:FormData){
+  const user=await getCurrentUser();if(!user||!user.roles.some(role=>role==="ADMIN"||role==="TI_BILLING"))throw new Error("Perfil sem permissão.");
+  const id=z.string().uuid().safeParse(formData.get("id"));const reason=z.string().trim().min(3).max(500).safeParse(formData.get("reason"));if(!id.success||!reason.success)throw new Error("Informe o motivo da exclusão.");
+  const result=await (await createClient()).rpc("transition_adjustment",{p_adjustment_id:id.data,p_target:"CANCELLED",p_reason:reason.data});if(result.error)throw new Error("Não foi possível excluir este ajuste. Ajustes já contabilizados em BM não podem ser excluídos.");
+  revalidatePath("/ajustes");revalidatePath("/cobrancas");
+}

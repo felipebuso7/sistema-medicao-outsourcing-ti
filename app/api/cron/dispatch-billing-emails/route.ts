@@ -29,14 +29,9 @@ export async function GET(request:NextRequest){
       const downloaded=await admin.storage.from("billing-documents").download(path);if(downloaded.error||!downloaded.data)throw new Error("Não foi possível carregar o PDF agendado.");
       const content=new Uint8Array(await downloaded.data.arrayBuffer());
       let body=schedule.body_snapshot;
-      try{
-        if(await isGoogleSheetsDeliveryReady()){
-          const sheet=await createOrGetBillingGoogleSheet({billingId:schedule.billing_id,actorId:schedule.scheduled_by,recipients:[...schedule.to_addresses,...(schedule.cc_addresses??[]),...(schedule.bcc_addresses??[])]});
-          body=withGoogleSheetLink(body,sheet.url);
-        }
-      }catch(error){
-        // A indisponibilidade do Google Sheets não pode impedir a entrega do PDF, mas fica registrada no log da plataforma.
-        console.error("scheduled_billing_google_sheet_delivery_failed",{billingId:schedule.billing_id,scheduleId:schedule.id,error:error instanceof Error?error.message:"unknown"});
+      if(await isGoogleSheetsDeliveryReady()){
+        const sheet=await createOrGetBillingGoogleSheet({billingId:schedule.billing_id,actorId:schedule.scheduled_by,recipients:[...schedule.to_addresses,...(schedule.cc_addresses??[]),...(schedule.bcc_addresses??[])]});
+        body=withGoogleSheetLink(body,sheet.url);
       }
       if(body!==schedule.body_snapshot){
         const update=await admin.from("billing_email_schedules").update({body_snapshot:body}).eq("id",schedule.id).eq("status","PROCESSING");

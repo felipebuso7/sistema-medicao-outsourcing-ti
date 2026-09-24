@@ -93,8 +93,8 @@ export async function sendFiscalEmail(formData: FormData) {
   if (priorLog) { if (priorLog.fiscal_batch_id !== parsed.data.batchId) throw new Error("Chave de envio já utilizada."); revalidatePath("/fiscal"); return; }
   if (!batch || batch.status !== "READY") throw new Error("O lote fiscal precisa estar pronto para envio.");
   if (!document || !pdfDocument) throw new Error("Gere o XLSX e o PDF consolidado antes do envio.");
-  const [downloadedXlsx, downloadedPdf] = await Promise.all([admin.storage.from("fiscal-documents").download(document.storage_path),admin.storage.from("fiscal-documents").download(pdfDocument.storage_path)]);
-  if (downloadedXlsx.error || !downloadedXlsx.data || downloadedPdf.error || !downloadedPdf.data) throw new Error("Não foi possível carregar os documentos fiscais.");
+  const downloadedPdf = await admin.storage.from("fiscal-documents").download(pdfDocument.storage_path);
+  if (downloadedPdf.error || !downloadedPdf.data) throw new Error("Não foi possível carregar o PDF fiscal.");
   let sheetUrl: string;
   try {
     sheetUrl = (await createOrGetFiscalGoogleSheet({ batchId: parsed.data.batchId, actorId: user.id, recipients: [...to, ...cc] })).url;
@@ -107,7 +107,7 @@ export async function sendFiscalEmail(formData: FormData) {
   try {
     result = await getEmailProvider().send({
       to, cc, bcc: [], subject: parsed.data.subject, text: body,
-      attachments: [{ filename: `${batch.batch_number}.xlsx`, content: new Uint8Array(await downloadedXlsx.data.arrayBuffer()), contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, { filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
+      attachments: [{ filename: `${batch.batch_number}.pdf`, content: new Uint8Array(await downloadedPdf.data.arrayBuffer()), contentType: "application/pdf" }],
       idempotencyKey: parsed.data.idempotencyKey,
     });
   } catch (error) {
