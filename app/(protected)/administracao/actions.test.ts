@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ user: vi.fn(), rpc: vi.fn(), invite: vi.fn(), reset: vi.fn(), getUserById: vi.fn(), audit: vi.fn(), grant: vi.fn(), roles: vi.fn(), refresh: vi.fn() }));
+const m = vi.hoisted(() => ({ user: vi.fn(), rpc: vi.fn(), invite: vi.fn(), send: vi.fn(), reset: vi.fn(), getUserById: vi.fn(), audit: vi.fn(), grant: vi.fn(), roles: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/services/auth/get-current-user", () => ({ getCurrentUser: m.user }));
 vi.mock("next/cache", () => ({ revalidatePath: m.refresh }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: m.rpc, auth: { resetPasswordForEmail: m.reset } }) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ auth: { admin: { inviteUserByEmail: m.invite, getUserById: m.getUserById } }, from: (table: string) => table === "audit_logs" ? { insert: m.audit } : { insert: m.grant, select: () => ({ eq: m.roles }) } }) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ auth: { admin: { generateLink: m.invite, getUserById: m.getUserById } }, from: (table: string) => table === "audit_logs" ? { insert: m.audit } : { insert: m.grant, select: () => ({ eq: m.roles }) } }) }));
+vi.mock("@/features/email/email-provider", () => ({ getEmailConfiguration: () => ({ ready: true, provider: "SMTP", mode: "smtp", missing: [] }), getEmailProvider: () => ({ send: m.send }), SERVICIA_EMAIL_SIGNATURE: "GESTÃO DE OUTSOURCING | SERVICIA" }));
 import { invitePlatformUser, saveBmTemplate, sendUserPasswordReset } from "./actions";
 function form(values: Record<string, string>) { const data = new FormData(); Object.entries(values).forEach(([key, value]) => data.set(key, value)); return data; }
 const invite = () => form({ email: "teste@example.com", name: "Pessoa Teste", role: "TI_VIEWER" });
@@ -12,7 +13,7 @@ describe("Administração", () => {
   beforeEach(() => {
     vi.resetAllMocks(); vi.stubEnv("APP_URL", "https://app.example.com"); vi.stubEnv("VERCEL_ENV", "preview");
     m.user.mockResolvedValue({ id: "admin", roles: ["ADMIN"] }); m.rpc.mockResolvedValue({ data: 1, error: null });
-    m.audit.mockResolvedValue({ error: null }); m.invite.mockResolvedValue({ data: { user: { id: "new-user" } }, error: null });
+    m.audit.mockResolvedValue({ error: null }); m.invite.mockResolvedValue({ data: { user: { id: "new-user" }, properties: { action_link: "https://app.example.com/access" } }, error: null }); m.send.mockResolvedValue({ provider: "smtp", messageId: "id", acceptedAt: "2026-09-24T00:00:00Z" });
     m.reset.mockResolvedValue({ error: null }); m.getUserById.mockResolvedValue({ data: { user: { email: "teste@example.com" } }, error: null });
     m.roles.mockResolvedValue({ data: [], error: null }); m.grant.mockResolvedValue({ error: null });
   });
@@ -35,7 +36,7 @@ describe("Administração", () => {
   });
   it("convida com redirecionamento e perfil explícito", async () => {
     expect((await invitePlatformUser({}, invite())).success).toBeTruthy();
-    expect(m.invite).toHaveBeenCalledWith("teste@example.com", expect.objectContaining({ redirectTo: "https://app.example.com/auth/recovery" }));
+    expect(m.invite).toHaveBeenCalledWith(expect.objectContaining({ type: "invite", email: "teste@example.com", options: expect.objectContaining({ redirectTo: "https://app.example.com/auth/recovery" }) }));
     expect(m.grant).toHaveBeenCalledWith({ user_id: "new-user", role: "TI_VIEWER", granted_by: "admin" });
   });
   it("bloqueia localhost em produção", async () => {
@@ -57,7 +58,7 @@ describe("Administração", () => {
   it("administrador força e-mail de redefinição com auditoria", async () => {
     const data = form({ userId: "10000000-0000-4000-8000-000000000001", email: "teste@example.com" });
     expect((await sendUserPasswordReset({}, data)).success).toContain("redefinição enviado");
-    expect(m.reset).toHaveBeenCalledWith("teste@example.com", { redirectTo: "https://app.example.com/auth/recovery" });
+    expect(m.invite).toHaveBeenCalledWith(expect.objectContaining({ type: "recovery", email: "teste@example.com", options: { redirectTo: "https://app.example.com/auth/recovery" } }));
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "PASSWORD_RESET_REQUESTED_BY_ADMIN" }));
   });
 });

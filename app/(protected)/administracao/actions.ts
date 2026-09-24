@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { APP_ROLES } from "@/types/auth";
 import { templateSchema } from "@/features/email/template";
 import { getEmailConfiguration, getEmailProvider } from "@/features/email/email-provider";
+import { buildPlatformAccessEmail } from "@/features/email/platform-access-email";
 
 export type AdminState = { error?: string; success?: string; version?: number };
 export async function saveBmTemplate(_: AdminState, data: FormData): Promise<AdminState> {
@@ -35,17 +36,20 @@ export async function invitePlatformUser(_: AdminState, data: FormData): Promise
   try { origin = new URL(process.env.APP_URL ?? ""); } catch { return { error: "Configure APP_URL antes de enviar convites." }; }
   if (origin.username || origin.password || (origin.protocol !== "https:" && !(origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname)))) return { error: "APP_URL precisa ser HTTPS (ou localhost para teste local)." };
   if (process.env.VERCEL_ENV === "production" && ["localhost", "127.0.0.1"].includes(origin.hostname)) return { error: "Produção não pode enviar convites para localhost." };
+  const configuration=getEmailConfiguration();if(!configuration.ready)return { error: "Configure e teste o e-mail corporativo antes de enviar convites com a identidade da Servicia." };
   const admin = createAdminClient();
   const requested = await admin.from("audit_logs").insert({ user_id: actor.id, action: "USER_INVITE_REQUESTED", entity_type: "profiles", metadata: { email: parsed.data.email, role: parsed.data.role } });
   if (requested.error) return { error: "Não foi possível registrar a solicitação. Nenhum convite foi enviado." };
-  const invited = await admin.auth.admin.inviteUserByEmail(parsed.data.email, { data: { full_name: parsed.data.name }, redirectTo: `${origin.origin}/auth/recovery` });
-  if (invited.error || !invited.data.user) return { error: "Convite não confirmado. O endereço pode já estar cadastrado ou o serviço de autenticação pode ter recusado o envio. Consulte a lista antes de repetir." };
+  const invited = await admin.auth.admin.generateLink({ type:"invite", email:parsed.data.email, options:{ data:{full_name:parsed.data.name}, redirectTo:`${origin.origin}/auth/recovery` } });
+  if (invited.error || !invited.data.user || !invited.data.properties.action_link) return { error: "Convite não confirmado. O endereço pode já estar cadastrado ou o serviço de autenticação pode ter recusado o envio. Consulte a lista antes de repetir." };
   const id = invited.data.user.id;
   const roles = await admin.from("user_roles").select("role").eq("user_id", id);
   if (roles.error || roles.data?.length) return { error: "Convite aceito pelo serviço, mas o perfil não foi alterado. Revise o usuário existente antes de repetir." };
   const assigned = await admin.from("user_roles").insert({ user_id: id, role: parsed.data.role, granted_by: actor.id });
   revalidatePath("/administracao");
   if (assigned.error) return { error: "Convite aceito pelo serviço, mas o perfil não pôde ser atribuído. O usuário precisa de revisão administrativa antes de usar a plataforma." };
+  try { const email=buildPlatformAccessEmail({name:parsed.data.name,actionUrl:invited.data.properties.action_link,kind:"invite"});const sent=await getEmailProvider().send({to:[parsed.data.email],cc:[],bcc:[],attachments:[],idempotencyKey:randomUUID(),subject:email.subject,text:email.text});await admin.from("audit_logs").insert({user_id:actor.id,action:"USER_INVITE_EMAIL_SENT",entity_type:"profiles",entity_id:id,metadata:{provider:sent.provider,message_id:sent.messageId}}); }
+  catch { return { error: "Usuário e perfil foram criados, mas o e-mail corporativo não foi aceito pelo provedor. Use a redefinição de senha na lista de usuários para reenviar o acesso." }; }
   const logged = await admin.from("audit_logs").insert({ user_id: actor.id, action: "USER_INVITED", entity_type: "profiles", entity_id: id, after_data: { role: parsed.data.role } });
   if (logged.error) return { error: "Usuário convidado e perfil atribuído, mas o registro final de auditoria falhou. Não repita o convite; revise a auditoria." };
   return { success: "Convite aceito pelo serviço de autenticação. O usuário definirá a própria senha pelo link recebido. Confira também a pasta de spam." };
@@ -63,10 +67,12 @@ export async function sendUserPasswordReset(_: AdminState, data: FormData): Prom
   if (target.error || target.data.user.email?.toLowerCase() !== parsed.data.email.toLowerCase()) return { error: "Usuário não encontrado ou e-mail divergente." };
   const requested = await admin.from("audit_logs").insert({ user_id: actor.id, action: "PASSWORD_RESET_REQUESTED_BY_ADMIN", entity_type: "profiles", entity_id: parsed.data.userId });
   if (requested.error) return { error: "Não foi possível auditar a solicitação. Nenhum e-mail foi enviado." };
-  const client = await createClient();
-  const reset = await client.auth.resetPasswordForEmail(parsed.data.email, { redirectTo: `${new URL(origin).origin}/auth/recovery` });
-  if (reset.error) return { error: "O Supabase recusou o envio. Aguarde o limite de segurança e tente novamente." };
-  return { success: "E-mail de redefinição enviado. O link abrirá a tela para criar uma nova senha." };
+  const configuration=getEmailConfiguration();if(!configuration.ready)return { error: "Configure e teste o e-mail corporativo antes de enviar a redefinição com a identidade da Servicia." };
+  const generated=await admin.auth.admin.generateLink({type:"recovery",email:parsed.data.email,options:{redirectTo:`${new URL(origin).origin}/auth/recovery`}});
+  if(generated.error||!generated.data.properties.action_link)return { error: "O Supabase recusou a geração do link de redefinição. Aguarde alguns minutos e tente novamente." };
+  try { const email=buildPlatformAccessEmail({name:target.data.user.user_metadata?.full_name??parsed.data.email,actionUrl:generated.data.properties.action_link,kind:"recovery"});const sent=await getEmailProvider().send({to:[parsed.data.email],cc:[],bcc:[],attachments:[],idempotencyKey:randomUUID(),subject:email.subject,text:email.text});await admin.from("audit_logs").insert({user_id:actor.id,action:"PASSWORD_RESET_EMAIL_SENT",entity_type:"profiles",entity_id:parsed.data.userId,metadata:{provider:sent.provider,message_id:sent.messageId}}); }
+  catch { return { error: "O link foi gerado, mas o e-mail corporativo não foi aceito pelo provedor. Revise a configuração de envio." }; }
+  return { success: "E-mail Servicia de redefinição enviado. O link abrirá a tela para criar uma nova senha." };
 }
 
 export async function reviewAccessRequest(_: AdminState, data: FormData): Promise<AdminState> {
