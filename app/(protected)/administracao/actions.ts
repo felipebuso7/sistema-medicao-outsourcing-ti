@@ -19,7 +19,7 @@ export async function saveBmTemplate(_: AdminState, data: FormData): Promise<Adm
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   if (!version.success) return { error: "Versão inválida. Atualize a página." };
   // BM exposes only values available in the BM builder.
-  if (/\{\{quantidade_(boletins|ativos)\}\}/.test(parsed.data.subject + parsed.data.body)) return { error: "Variável não disponível no template do BM." };
+  if (/\{\{quantidade_boletins\}\}/.test(parsed.data.subject + parsed.data.body)) return { error: "A variável {{quantidade_boletins}} não está disponível no template do BM." };
   const client = await createClient();
   const result = await client.rpc("save_bm_email_template", { p_subject: parsed.data.subject, p_body: parsed.data.body, p_expected_version: version.data });
   if (result.error) return { error: result.error.code === "40001" ? "Outro administrador alterou o template. Atualize a página antes de salvar." : "Não foi possível salvar. Verifique se a migração de templates está aplicada." };

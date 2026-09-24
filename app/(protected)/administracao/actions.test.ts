@@ -30,9 +30,9 @@ describe("Administração", () => {
   it("exibe conflito de template sem sucesso falso", async () => {
     m.rpc.mockResolvedValue({ error: { code: "40001" } }); expect((await saveBmTemplate({}, template())).error).toContain("Outro administrador");
   });
-  it("valida variável antes da chamada ao banco", async () => {
-    const data = template(); data.set("body", "Mensagem com variável {{quantidade_ativos}}.");
-    expect((await saveBmTemplate({}, data)).error).toContain("não disponível"); expect(m.rpc).not.toHaveBeenCalled();
+  it("bloqueia variável indisponível antes da chamada ao banco", async () => {
+    const data = template(); data.set("body", "Mensagem com variável {{quantidade_boletins}}.");
+    expect((await saveBmTemplate({}, data)).error).toContain("disponível"); expect(m.rpc).not.toHaveBeenCalled();
   });
   it("convida com redirecionamento e perfil explícito", async () => {
     expect((await invitePlatformUser({}, invite())).success).toBeTruthy();
