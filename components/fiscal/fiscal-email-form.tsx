@@ -17,6 +17,6 @@ export function FiscalEmailForm({ batchId, idempotencyKey, subject, body }: { ba
     <label className="grid gap-1 text-xs font-bold md:col-span-2">Assunto<input className="rounded-lg border px-3 py-2 text-sm font-normal" name="subject" defaultValue={subject} required/></label>
     <label className="grid gap-1 text-xs font-bold md:col-span-2">Mensagem<textarea className="min-h-52 rounded-lg border px-3 py-2 text-sm font-normal" name="body" defaultValue={body} required/></label>
     {state.error?<p role="alert" className="rounded-lg bg-red-50 p-3 text-xs font-medium text-red-800 md:col-span-2">{state.error}</p>:null}{state.success?<p className="rounded-lg bg-emerald-50 p-3 text-xs font-medium text-emerald-800 md:col-span-2">{state.success}</p>:null}
-    <div className="md:col-span-2"><button disabled={pending} className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{pending?"Enviando…":"Enviar ao fiscal com PDF e Google Sheets"}</button></div>
+    <div className="md:col-span-2"><button disabled={pending} className="rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-60">{pending?"Enviando…":"Enviar ao fiscal com Excel, PDF e Google Sheets"}</button></div>
   </form>;
 }

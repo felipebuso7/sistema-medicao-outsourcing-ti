@@ -9,6 +9,8 @@ import { FiscalEmailForm } from "@/components/fiscal/fiscal-email-form";
 import { hasSupabaseEnvironment } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { getEmailConfiguration } from "@/features/email/email-provider";
+import { buildFiscalPreviewSnapshot, fiscalPreviewHash, type FiscalPreviewBilling } from "@/features/fiscal/fiscal-preview";
+import { FiscalPreviewButton } from "@/components/fiscal/fiscal-preview-button";
 
 type FiscalRow = { id: string; billing_number: string; final_amount: string | number; companies: unknown; billing_units: unknown; billing_items: Array<{ count: number }> };
 type Batch = { id: string; batch_number: string; status: string; billing_count: number; asset_count: number; final_amount: string | number; snapshot_hash: string; created_at: string };
@@ -16,25 +18,30 @@ type Document = { id: string; version: number; sha256: string; size_bytes: numbe
 type EmailLog = { id: string; to_addresses: string[]; status: string; provider: string; provider_message_id: string | null; sent_at: string | null; delivery_status: string | null; delivery_event_at: string | null };
 type Closure = { id: string; billing_count: number; closed_at: string };
 type BillingStatusRow = { status: string };
+type PreviewRow = FiscalRow & { status:string; calculation_hash:string };
+type Preview = { id:string; version:number; snapshot_hash:string; billing_count:number; asset_count:number; final_amount:string|number; created_at:string };
 
 export default async function FiscalPage({ searchParams }: { searchParams: Promise<{ competence?: string }> }) {
   const query = await searchParams;
   const competence = query.competence ?? currentCompetence();
   const [referenceYear, referenceMonth] = competence.split("-").map(Number);
-  let rows: FiscalRow[] = [], statusRows: BillingStatusRow[] = [], periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, pdfDocument: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
+  let rows: FiscalRow[] = [], previewRows: PreviewRow[] = [], statusRows: BillingStatusRow[] = [], preview: Preview | null = null, periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, pdfDocument: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
 
   if (hasSupabaseEnvironment()) {
     const client = await createClient();
     const { data: period } = await client.from("billing_periods").select("id,status").eq("reference_year", referenceYear).eq("reference_month", referenceMonth).maybeSingle();
     if (period) {
       periodId = period.id; periodStatus = period.status;
-      const [bulletins, allBillings, batches] = await Promise.all([
+      const [bulletins, allBillings, batches, previews] = await Promise.all([
         client.from("billings").select("id,billing_number,final_amount,companies(name),billing_units(name),billing_items(count)").eq("billing_period_id", period.id).eq("status", "APPROVED").order("billing_number"),
-        client.from("billings").select("status").eq("billing_period_id", period.id).eq("is_active_version", true).neq("status", "CANCELLED"),
+        client.from("billings").select("id,billing_number,status,final_amount,calculation_hash,companies(name),billing_units(name),billing_items(count)").eq("billing_period_id", period.id).eq("is_active_version", true).neq("status", "CANCELLED").order("billing_number"),
         client.from("fiscal_batches").select("id,batch_number,status,billing_count,asset_count,final_amount,snapshot_hash,created_at").eq("billing_period_id", period.id).neq("status", "CANCELLED").maybeSingle(),
+        client.from("fiscal_previews").select("id,version,snapshot_hash,billing_count,asset_count,final_amount,created_at").eq("billing_period_id",period.id).eq("status","CURRENT").maybeSingle(),
       ]);
       rows = (bulletins.data ?? []) as unknown as FiscalRow[];
-      statusRows = (allBillings.data ?? []) as BillingStatusRow[];
+      previewRows = (allBillings.data ?? []) as unknown as PreviewRow[];
+      statusRows = previewRows.map(row=>({status:row.status}));
+      preview = previews.data;
       batch = batches.data;
       if (batch) {
         const [documents, pdfDocuments, logs, closures] = await Promise.all([
@@ -56,6 +63,8 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
   const emailConfiguration = getEmailConfiguration();
   const statusCount = (status: string) => statusRows.filter(row => row.status === status).length;
   const awaiting = statusRows.length - statusCount("APPROVED") - statusCount("INVOICED");
+  const previewBillings: FiscalPreviewBilling[] = previewRows.map(row=>{const company=(Array.isArray(row.companies)?row.companies[0]:row.companies) as {name?:string}|null;const unit=(Array.isArray(row.billing_units)?row.billing_units[0]:row.billing_units) as {name?:string}|null;return{id:row.id,billingNumber:row.billing_number,status:row.status,company:company?.name??"Empresa",billingUnit:unit?.name??"Departamento",assetCount:row.billing_items?.[0]?.count??0,finalAmount:Number(row.final_amount),calculationHash:row.calculation_hash};});
+  const livePreview=buildFiscalPreviewSnapshot(previewBillings);const previewStale=Boolean(preview&&preview.snapshot_hash!==fiscalPreviewHash(livePreview));
 
   return <div className="mx-auto max-w-7xl space-y-6">
     <section className="flex flex-wrap items-end justify-between gap-4">
@@ -64,6 +73,8 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
     </section>
 
     <section className="grid gap-4 sm:grid-cols-3">{[["Boletins aprovados", rows.length], ["Equipamentos", assets], ["Total geral", formatBrl(total)]].map(([label, value]) => <article className="rounded-xl border bg-white p-5" key={label}><span className="text-xs text-slate-500">{label}</span><strong className="mt-2 block text-2xl">{value}</strong></article>)}</section>
+
+    {periodId&&previewRows.length?<section className={`rounded-xl border p-5 ${previewStale?"border-amber-200 bg-amber-50":"border-blue-200 bg-blue-50"}`}><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-[#ef762f]">Prévia de faturamento</p><h3 className="mt-1 text-lg font-bold text-[#0b334f]">Consolidado em lote antes do envio ao Fiscal</h3><p className="mt-1 text-xs text-slate-600">{preview?previewStale?"Há alterações nos BMs desde a última prévia. Atualize antes de enviar ao Fiscal.":`Versão ${preview.version} gerada em ${new Date(preview.created_at).toLocaleString("pt-BR")}.`:"Gere a prévia para registrar a posição atual de todas as obras."}</p></div><FiscalPreviewButton periodId={periodId} stale={Boolean(preview&&previewStale)}/></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-white/70 p-3 text-xs"><span className="text-slate-500">BMs na prévia</span><strong className="mt-1 block text-lg">{livePreview.billingCount}</strong></div><div className="rounded-lg bg-white/70 p-3 text-xs"><span className="text-slate-500">Ativos apurados</span><strong className="mt-1 block text-lg">{livePreview.assetCount}</strong></div><div className="rounded-lg bg-white/70 p-3 text-xs"><span className="text-slate-500">Valor estimado</span><strong className="mt-1 block text-lg">{formatBrl(livePreview.finalAmount)}</strong></div></div><div className="mt-4 overflow-x-auto rounded-lg border bg-white"><table className="w-full min-w-[760px] text-left text-xs"><thead className="bg-slate-100"><tr>{["BM","Empresa","Obra / departamento","Status","Ativos","Valor"].map(label=><th className="px-3 py-2 font-bold" key={label}>{label}</th>)}</tr></thead><tbody>{previewBillings.map(item=><tr className="border-t" key={item.id}><td className="px-3 py-2 font-bold"><Link className="underline" href={`/cobrancas/${item.id}`}>{item.billingNumber}</Link></td><td className="px-3 py-2">{item.company}</td><td className="px-3 py-2">{item.billingUnit}</td><td className="px-3 py-2">{item.status}</td><td className="px-3 py-2">{item.assetCount}</td><td className="px-3 py-2 font-bold">{formatBrl(item.finalAmount)}</td></tr>)}</tbody></table></div><p className="mt-3 text-xs text-slate-600">A prévia não envia e-mail. O envio fiscal permanece único e só deve ser feito após todos os BMs estarem prontos para faturamento.</p></section>:null}
 
     {periodId && !rows.length && statusRows.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h3 className="font-bold">O faturamento ainda não está liberado</h3><p className="mt-2">Há {statusRows.length} BM(s) nesta competência e {awaiting} ainda aguardando PDF, envio, correção ou liberação manual ao Fiscal.</p><div className="mt-3 flex flex-wrap gap-2 text-xs"><span className="rounded bg-white px-3 py-2">Calculados: {statusCount("CALCULATED")}</span><span className="rounded bg-white px-3 py-2">Prontos para envio: {statusCount("READY")}</span><span className="rounded bg-white px-3 py-2">Enviados/aguardando: {statusCount("SENT")}</span><span className="rounded bg-white px-3 py-2">Pausados para correção: {statusCount("CONTESTED")}</span></div><Link href="/cobrancas/historico" className="mt-4 inline-block rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-xs font-bold text-white">Voltar aos BMs e continuar</Link></section> : null}
 
@@ -77,7 +88,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
     </section> : periodId && rows.length && awaiting===0 ? <form action={createFiscalBatch} className="flex items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50 p-5"><input type="hidden" name="periodId" value={periodId}/><input type="hidden" name="idempotencyKey" value={randomUUID()}/><p className="text-sm text-blue-950"><strong>Criar lote fiscal consolidado</strong><br/><span className="text-xs">Inclui todos os BMs ativos da competência em um único faturamento.</span></p><button className="rounded-lg bg-[#0b334f] px-4 py-2.5 text-sm font-bold text-white">Criar lote consolidado</button></form> : periodId && rows.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><strong>Faturamento consolidado bloqueado.</strong><p className="mt-1">Há {awaiting} BM(s) ainda sem liberação fiscal. Libere ou corrija todos os departamentos antes de criar o lote único.</p><Link href="/cobrancas/historico" className="mt-3 inline-block font-bold underline">Ver pendências dos BMs</Link></section> : null}
 
     {batch?.status === "READY" && document && pdfDocument && email ? <section className="rounded-xl border bg-white p-5">
-      <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O PDF consolidado será anexado e o link da planilha Google, em modo leitura, seguirá no corpo do e-mail.</p></div></header>
+      <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">Excel e PDF consolidados serão anexados; o link da planilha Google, em modo leitura, seguirá no corpo do e-mail.</p></div></header>
       {!emailConfiguration.ready ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até um provedor ser configurado e testado.</p> : <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>Envio real ativo:</strong> {emailConfiguration.provider}. Confira os destinatários antes de continuar.</p>}
       <FiscalEmailForm batchId={batch.id} idempotencyKey={randomUUID()} subject={email.subject} body={email.body}/>
     </section> : null}
