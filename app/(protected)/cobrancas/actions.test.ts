@@ -15,7 +15,7 @@ function form() {
   const data = new FormData(); data.set("competence", "2026-08"); data.set("idempotencyKey", "10000000-0000-4000-8000-000000000001"); return data;
 }
 function preview() {
-  return { periodId: "period", preview: { issues: [] as { blocking: boolean }[], groups: [{ companyId: "company", billingUnitId: "unit", items: [{
+  return { periodId: "period", periodStatus: "OPEN", preview: { issues: [] as { blocking: boolean }[], groups: [{ companyId: "company", billingUnitId: "unit", items: [{
     asset: { id: "asset", assetTypeId: "type", assetTypeName: "Notebook", deliveredAt: "2026-08-01" },
     charge: { baseMonthlyPriceCents: 17900, proportionalBaseAmountCents: 17900, finalAmountCents: 17900, adjustmentsTotalCents: 0, debitsAmountCents: 0, creditsAmountCents: 0, discountAmountCents: 0, billableDays: 31, totalDaysInPeriod: 31, billableStartDate: "2026-08-01", billableEndDate: "2026-08-31" },
   }] }] }, rules: new Map([["type", { id: "rule" }]]), adjustments: [], contacts: [{ id: "contact", billing_unit_id: "unit", type: "TO", name: "Teste", email: "teste@example.com" }] };
@@ -37,6 +37,14 @@ describe("geração de BM", () => {
     const data = preview(); data.preview.issues = [{ blocking: true }]; mocks.preview.mockResolvedValue(data);
     expect((await generateBillings({}, form())).error).toContain("pendência");
     data.preview.issues = []; data.contacts = []; expect((await generateBillings({}, form())).success).toContain("1 boletim"); expect(mocks.rpc).toHaveBeenCalled();
+  });
+  it("recusa competência cancelada antes de gravar qualquer BM", async () => {
+    const data = preview(); data.periodStatus = "CANCELLED"; mocks.preview.mockResolvedValue(data);
+    expect((await generateBillings({}, form())).error).toContain("cancelado"); expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+  it("recusa competência encerrada pelo Fiscal antes de gravar qualquer BM", async () => {
+    const data = preview(); data.periodStatus = "CLOSED"; mocks.preview.mockResolvedValue(data);
+    expect((await generateBillings({}, form())).error).toContain("encerrada pelo Fiscal"); expect(mocks.rpc).not.toHaveBeenCalled();
   });
   it("deduplica o mesmo destinatário antes de salvar o BM", async () => {
     const data = preview();

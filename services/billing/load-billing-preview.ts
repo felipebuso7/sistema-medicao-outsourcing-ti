@@ -19,7 +19,7 @@ async function loadAllAssets(client: SupabaseClient) {
 export async function loadBillingPreview(client: SupabaseClient, competence: string, retainedAdjustments: PreviewAdjustment[] = []) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) throw new Error("Competência inválida.");
   const [year, month] = competence.split("-").map(Number);
-  const period = await client.from("billing_periods").select("id,start_date,end_date").eq("reference_year", year).eq("reference_month", month).maybeSingle();
+  const period = await client.from("billing_periods").select("id,start_date,end_date,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
   if (period.error) throw period.error; if (!period.data) return null;
   const [assetRows, rulesResult, adjustmentsResult, contactsResult] = await Promise.all([
     loadAllAssets(client),
@@ -37,5 +37,5 @@ export async function loadBillingPreview(client: SupabaseClient, competence: str
   const approved = (adjustmentsResult.data ?? []).map(row => ({ id: row.id, type: row.type, reason: row.reason, amountCents: decimalToCents(row.amount), quantity: row.quantity, description: row.description, scope: row.scope, assetId: row.asset_id, companyId: row.company_id, billingUnitId: row.billing_unit_id })) as PreviewAdjustment[];
   const retainedIds = new Set(retainedAdjustments.map(item => item.id));
   const adjustments = [...retainedAdjustments, ...approved.filter(item => !retainedIds.has(item.id))];
-  return { periodId: period.data.id, preview: buildBillingPreview({ period: { startDate: period.data.start_date, endDate: period.data.end_date }, assets, rules, adjustments }), rules, adjustments, contacts: contactsResult.data ?? [] };
+  return { periodId: period.data.id, periodStatus: period.data.status, preview: buildBillingPreview({ period: { startDate: period.data.start_date, endDate: period.data.end_date }, assets, rules, adjustments }), rules, adjustments, contacts: contactsResult.data ?? [] };
 }
