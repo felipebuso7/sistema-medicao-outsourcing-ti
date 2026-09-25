@@ -18,8 +18,20 @@ function generationErrorMessage(error:unknown){
 export async function prepareBillingPeriod(formData:FormData){
  const user=await getCurrentUser();if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING"))return;
  const competence=String(formData.get("competence")??"");if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence))return;
- const[y,m]=competence.split("-").map(Number);const start=`${competence}-01`;const end=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);const client=await createClient();
- const{error}=await client.from("billing_periods").upsert({reference_year:y,reference_month:m,start_date:start,end_date:end},{onConflict:"reference_year,reference_month",ignoreDuplicates:true});if(error)throw error;
+ const[y,m]=competence.split("-").map(Number);const start=`${competence}-01`;const end=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);const client=await createClient();const admin=createAdminClient();
+ const existing=await admin.from("billing_periods").select("id,status").eq("reference_year",y).eq("reference_month",m).maybeSingle();
+ if(existing.error)redirect(`/cobrancas/gerar?error=${encodeURIComponent("Não foi possível consultar a competência.")}`);
+ if(existing.data?.status==="CLOSED")redirect(`/cobrancas/gerar?error=${encodeURIComponent("Esta competência já foi encerrada pelo Fiscal e não pode ser reaberta.")}`);
+ if(existing.data?.status==="SENT")redirect(`/cobrancas/gerar?error=${encodeURIComponent("Esta competência possui envios em andamento. Continue pela central de fechamento.")}`);
+ if(existing.data?.status==="CANCELLED"){
+  const protectedBillings=await admin.from("billings").select("id",{count:"exact",head:true}).eq("billing_period_id",existing.data.id).in("status",["APPROVED","INVOICED"]);
+  if(protectedBillings.error||protectedBillings.count)redirect(`/cobrancas/gerar?error=${encodeURIComponent("Esta competência possui faturamento fiscal e não pode ser reaberta.")}`);
+  const reopened=await admin.from("billing_periods").update({status:"OPEN"}).eq("id",existing.data.id).eq("status","CANCELLED");
+  if(reopened.error)redirect(`/cobrancas/gerar?error=${encodeURIComponent("Não foi possível reabrir o fechamento cancelado.")}`);
+  await admin.from("audit_logs").insert({user_id:user.id,action:"BILLING_PERIOD_REOPENED",entity_type:"billing_periods",entity_id:existing.data.id,metadata:{reference_year:y,reference_month:m,reason:"Novo fechamento iniciado após cancelamento"}});
+ }else if(!existing.data){
+  const{error}=await client.from("billing_periods").insert({reference_year:y,reference_month:m,start_date:start,end_date:end});if(error)redirect(`/cobrancas/gerar?error=${encodeURIComponent("Não foi possível iniciar esta competência.")}`);
+ }
  redirect(`/cobrancas?competencia=${competence}`);
 }
 
