@@ -1,5 +1,6 @@
 import { milldeskAssetSchema, milldeskResponseSchema } from "../../../validations/inventory";
 import type { ExternalAsset, InventoryFetchResult, InventoryProvider } from "@/types/inventory";
+import { DEFAULT_DELIVERY_DATE } from "@/features/billing/domain/delivery-date";
 
 type FetchLike = typeof fetch;
 type Sleep = (milliseconds: number) => Promise<void>;
@@ -63,7 +64,7 @@ function mapAsset(raw: unknown): ExternalAsset {
     // Regra de negócio Servicia: apesar do nome legado, expiration_date é
     // preenchido no Milldesk com a data de entrega ao colaborador.
     // É a fonte oficial do início da cobrança proporcional.
-    deliveredAt: parseDate(parsed.expiration_date),
+    deliveredAt: parseDate(parsed.expiration_date) ?? DEFAULT_DELIVERY_DATE,
     serial: parsed.serial,
     sourceCompanyName: parsed.location,
     sourceDepartmentName: parsed.department,

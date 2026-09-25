@@ -32,7 +32,7 @@ describe("MilldeskInventoryProvider", () => {
     const result = await provider.fetchAssets();
 
     expect(result.assets).toHaveLength(2);
-    expect(result.assets[0]).toMatchObject({ deliveredAt: null, sourceExpirationDate: null });
-    expect(result.assets[1]).toMatchObject({ deliveredAt: null, sourceExpirationDate: null });
+    expect(result.assets[0]).toMatchObject({ deliveredAt: "2000-01-01", sourceExpirationDate: null });
+    expect(result.assets[1]).toMatchObject({ deliveredAt: "2000-01-01", sourceExpirationDate: null });
   });
 });

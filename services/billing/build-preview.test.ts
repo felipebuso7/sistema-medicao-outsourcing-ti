@@ -9,9 +9,10 @@ describe("prévia mensal por departamento", () => {
     const result = buildBillingPreview({ ...input, assets: [{ ...asset, deliveredAt: null }], rules: new Map([["type", { ...rule, billingEnabled: false }]]) });
     expect(result).toMatchObject({ charged: 0, issues: [], groups: [] });
   });
-  it("continua bloqueando tipo faturável sem data", () => {
+  it("usa 01/01/2000 para tipo faturável sem data do Milldesk", () => {
     const result = buildBillingPreview({ ...input, assets: [{ ...asset, deliveredAt: null }] });
-    expect(result.issues).toContainEqual(expect.objectContaining({ code: "INVALID_DELIVERY_DATE", blocking: true }));
+    expect(result).toMatchObject({ charged: 1, issues: [] });
+    expect(result.groups[0].items[0].asset.deliveredAt).toBe("2000-01-01");
   });
   it("informa e desconsidera tipo sem política comercial", () => {
     expect(buildBillingPreview({ ...input, rules: new Map() }).issues).toContainEqual(expect.objectContaining({ code: "MISSING_PRICE", blocking: false }));

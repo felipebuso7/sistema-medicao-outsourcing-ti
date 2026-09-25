@@ -1,5 +1,6 @@
 import { adjustmentEffect, type AdjustmentType } from "../../features/adjustments/domain/adjustments";
 import { calculateAssetCharge, type BillingAdjustmentInput, type BillingPeriod } from "../../features/billing/domain/billing-engine";
+import { DEFAULT_DELIVERY_DATE } from "../../features/billing/domain/delivery-date";
 
 export type PreviewAsset = { id:string;enabled:boolean;externalAssetId?:string|null;hostname:string|null;serial:string|null;employeeName:string|null;deliveredAt:string|null;companyId:string|null;companyName:string|null;companyBillingEnabled?:boolean;billingUnitId:string|null;billingUnitName:string|null;billingUnitBillingEnabled?:boolean;assetTypeId:string;assetTypeName?:string;manufacturer?:string|null;model?:string|null;patrimony?:string|null };
 export type PreviewRule = {id:string;assetTypeId:string;billingEnabled:boolean;monthlyPriceCents:number;pricingIssue?:string};
@@ -25,7 +26,24 @@ export function excludeLegacyDuplicateAssets(assets: PreviewAsset[]) {
 export function buildBillingPreview(input:{period:BillingPeriod;assets:PreviewAsset[];rules:Map<string,PreviewRule>;adjustments:PreviewAdjustment[]}):BillingPreview{
  const issues:PreviewIssue[]=[];const groups=new Map<string,BillingPreview["groups"][number]>();let charged=0;
  const assets=excludeLegacyDuplicateAssets(input.assets);
- for(const asset of assets){if(!asset.enabled)continue;if(asset.companyBillingEnabled===false||asset.billingUnitBillingEnabled===false)continue;if(!asset.companyId){issues.push({code:"MISSING_COMPANY",message:"Ativo sem empresa.",assetId:asset.id,blocking:true});continue}if(!asset.billingUnitId){issues.push({code:"MISSING_UNIT",message:"Ativo sem obra/departamento.",assetId:asset.id,blocking:true});continue}const rule=input.rules.get(asset.assetTypeId);if(!rule){issues.push({code:"MISSING_PRICE",message:"Tipo sem política comercial vigente; ativo desconsiderado no BM.",assetId:asset.id,blocking:false});continue}if(rule.pricingIssue){issues.push({code:"INVALID_PRICE_PERIOD",message:rule.pricingIssue,assetId:asset.id,blocking:true});continue}if(!rule.billingEnabled)continue;if(!asset.deliveredAt){issues.push({code:"INVALID_DELIVERY_DATE",message:"Ativo sem data de entrega válida.",assetId:asset.id,blocking:true});continue}const adjustments=input.adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id);try{const charge=calculateAssetCharge({asset:{id:asset.id,enabled:asset.enabled,deliveredAt:asset.deliveredAt},period:input.period,pricingRule:{id:rule.id,billingEnabled:rule.billingEnabled,monthlyPriceCents:rule.monthlyPriceCents},adjustments});if(!charge)continue;const key=`${asset.companyId}:${asset.billingUnitId}`;let group=groups.get(key);if(!group){group={companyId:asset.companyId,companyName:asset.companyName??"Empresa",billingUnitId:asset.billingUnitId,billingUnitName:asset.billingUnitName??"Unidade",baseCents:0,adjustmentsCents:0,totalCents:0,items:[]};groups.set(key,group)}group.baseCents+=charge.proportionalBaseAmountCents;group.adjustmentsCents+=charge.adjustmentsTotalCents;group.totalCents+=charge.finalAmountCents;group.items.push({asset,charge});charged+=1}catch(error){issues.push({code:"CALCULATION_ERROR",message:error instanceof Error?error.message:"Erro de cálculo.",assetId:asset.id,blocking:true})}}
+ for(const asset of assets){
+  if(!asset.enabled||asset.companyBillingEnabled===false||asset.billingUnitBillingEnabled===false)continue;
+  if(!asset.companyId){issues.push({code:"MISSING_COMPANY",message:"Ativo sem empresa.",assetId:asset.id,blocking:true});continue}
+  if(!asset.billingUnitId){issues.push({code:"MISSING_UNIT",message:"Ativo sem obra/departamento.",assetId:asset.id,blocking:true});continue}
+  const rule=input.rules.get(asset.assetTypeId);
+  if(!rule){issues.push({code:"MISSING_PRICE",message:"Tipo sem política comercial vigente; ativo desconsiderado no BM.",assetId:asset.id,blocking:false});continue}
+  if(rule.pricingIssue){issues.push({code:"INVALID_PRICE_PERIOD",message:rule.pricingIssue,assetId:asset.id,blocking:true});continue}
+  if(!rule.billingEnabled)continue;
+  const billableAsset: PreviewAsset={...asset,deliveredAt:asset.deliveredAt??DEFAULT_DELIVERY_DATE};
+  const adjustments=input.adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id);
+  try{
+   const charge=calculateAssetCharge({asset:{id:billableAsset.id,enabled:billableAsset.enabled,deliveredAt:billableAsset.deliveredAt!},period:input.period,pricingRule:{id:rule.id,billingEnabled:rule.billingEnabled,monthlyPriceCents:rule.monthlyPriceCents},adjustments});
+   if(!charge)continue;
+   const key=`${asset.companyId}:${asset.billingUnitId}`;let group=groups.get(key);
+   if(!group){group={companyId:asset.companyId,companyName:asset.companyName??"Empresa",billingUnitId:asset.billingUnitId,billingUnitName:asset.billingUnitName??"Unidade",baseCents:0,adjustmentsCents:0,totalCents:0,items:[]};groups.set(key,group)}
+   group.baseCents+=charge.proportionalBaseAmountCents;group.adjustmentsCents+=charge.adjustmentsTotalCents;group.totalCents+=charge.finalAmountCents;group.items.push({asset:billableAsset,charge});charged+=1;
+  }catch(error){issues.push({code:"CALCULATION_ERROR",message:error instanceof Error?error.message:"Erro de cálculo.",assetId:asset.id,blocking:true})}
+ }
  for(const adjustment of input.adjustments.filter(a=>a.scope!=="ASSET")){const key=`${adjustment.companyId}:${adjustment.billingUnitId}`;const group=groups.get(key);if(!group){issues.push({code:"ORPHAN_ADJUSTMENT",message:"Ajuste sem cobrança correspondente.",blocking:true});continue}const effect=adjustmentEffect(adjustment.type as AdjustmentType,adjustment.amountCents,adjustment.quantity);group.adjustmentsCents+=effect;group.totalCents=Math.max(0,group.totalCents+effect)}
  return{analyzed:assets.length,charged,issues,groups:[...groups.values()]};
 }
