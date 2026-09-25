@@ -12,6 +12,8 @@ import { getEmailProvider, type EmailResult } from "@/features/email/email-provi
 import { createOrGetBillingGoogleSheet, isGoogleSheetsDeliveryReady } from "@/lib/google/sheets";
 import { canReleaseToFiscal } from "@/features/billing/domain/fiscal-eligibility";
 
+export type BillingEmailActionState = { success?: string; error?: string };
+
 async function authorized() { const user=await getCurrentUser(); return user?.roles.some(role=>role==="ADMIN"||role==="TI_BILLING") ? user : null; }
 const cancelSchema=z.object({id:z.string().uuid(),reason:z.string().trim().min(3).max(500)});
 export async function cancelBilling(formData:FormData){
@@ -36,7 +38,7 @@ const scheduleSchema=sendSchema.extend({scheduledDate:z.string().regex(/^\d{4}-\
 function parseBrazilSchedule(value:string){return new Date(`${value}T09:00:00-03:00`);}
 function withGoogleSheetLink(body:string,url:string){const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*Atenciosamente,\nGESTÃO DE OUTSOURCING \| SERVICIA\s*$/i,`\n\n${link}\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA`);}
 
-export async function scheduleBillingEmail(formData:FormData){
+async function scheduleBillingEmailOrThrow(formData:FormData){
   const user=await authorized();if(!user)throw new Error("Perfil sem permissão para agendar o BM.");
   const parsed=scheduleSchema.safeParse({id:formData.get("id"),idempotencyKey:formData.get("idempotencyKey"),to:formData.get("to"),cc:formData.get("cc")??"",bcc:formData.get("bcc")??"",subject:formData.get("subject"),body:formData.get("body"),scheduledDate:formData.get("scheduledDate")});
   if(!parsed.success)throw new Error("Revise a data, os destinatários, o assunto e a mensagem do agendamento.");
@@ -48,8 +50,8 @@ export async function scheduleBillingEmail(formData:FormData){
   if(scheduled.error)throw new Error("Não foi possível agendar o BM. Atualize a página e verifique se já existe um agendamento ativo.");
   revalidatePath(`/cobrancas/${parsed.data.id}`);revalidatePath("/cobrancas/historico");
 }
-export async function sendBillingEmail(formData:FormData){
-  const user=await authorized();if(!user)return;
+async function sendBillingEmailOrThrow(formData:FormData){
+  const user=await authorized();if(!user)throw new Error("Perfil sem permissão para enviar o BM.");
   const parsed=sendSchema.safeParse({id:formData.get("id"),idempotencyKey:formData.get("idempotencyKey"),to:formData.get("to"),cc:formData.get("cc")??"",bcc:formData.get("bcc")??"",subject:formData.get("subject"),body:formData.get("body")});if(!parsed.success)throw new Error("Revise destinatários, assunto e mensagem.");
   const to=addresses(parsed.data.to),cc=addresses(parsed.data.cc),bcc=addresses(parsed.data.bcc);const all=[...to,...cc,...bcc];if(!to.length||all.some(value=>!z.string().email().safeParse(value).success))throw new Error("Há um endereço de e-mail inválido.");
   const admin=createAdminClient();const[{data:billing},{data:document},{data:priorLog}]=await Promise.all([admin.from("billings").select("billing_number,status,is_active_version").eq("id",parsed.data.id).maybeSingle(),admin.from("billing_documents").select("id,storage_path").eq("billing_id",parsed.data.id).eq("is_current",true).maybeSingle(),admin.from("email_logs").select("id,billing_id,status").eq("idempotency_key",parsed.data.idempotencyKey).maybeSingle()]);if(priorLog){if(priorLog.billing_id!==parsed.data.id)throw new Error("Chave de envio já utilizada.");revalidatePath(`/cobrancas/${parsed.data.id}`);return;}if(!billing||billing.status!=="READY"||!billing.is_active_version)throw new Error("Este BM já foi enviado, está em correção ou não está pronto para envio.");if(!document)throw new Error("Gere o PDF antes do envio.");
@@ -57,7 +59,7 @@ export async function sendBillingEmail(formData:FormData){
   let sheetUrl:string|undefined;
   if(await isGoogleSheetsDeliveryReady()){
     try{sheetUrl=(await createOrGetBillingGoogleSheet({billingId:parsed.data.id,actorId:user.id,recipients:[...to,...cc]})).url;}
-    catch(error){throw new Error("A planilha Google não pôde ser criada. O BM não foi enviado para evitar uma comunicação sem o link solicitado.");}
+    catch(error){console.error("Falha ao criar planilha Google do BM",{billingId:parsed.data.id,detail:error instanceof Error?error.message:"Falha desconhecida"});throw new Error("Não foi possível criar a planilha Google deste BM. O e-mail não foi enviado para evitar uma comunicação incompleta. Reconecte o Google Sheets em Administração e tente novamente.");}
   }
   const body=sheetUrl?withGoogleSheetLink(parsed.data.body,sheetUrl):parsed.data.body;
   let result: EmailResult;
@@ -75,6 +77,16 @@ export async function sendBillingEmail(formData:FormData){
     const recorded=await admin.rpc("record_billing_email_success",{p_billing_id:parsed.data.id,p_idempotency_key:parsed.data.idempotencyKey,p_to:to,p_cc:cc,p_bcc:bcc,p_subject:parsed.data.subject,p_body:body,p_document_id:document.id,p_provider:result.provider,p_message_id:result.messageId,p_actor_id:user.id});if(recorded.error)throw new Error("O provedor confirmou, mas a evidência não pôde ser registrada. Não reenvie antes de verificar o log.");
   }
   revalidatePath(`/cobrancas/${parsed.data.id}`);revalidatePath("/cobrancas/historico");
+}
+
+export async function scheduleBillingEmail(formData:FormData):Promise<BillingEmailActionState>{
+  try{await scheduleBillingEmailOrThrow(formData);return{success:"Envio do BM agendado com sucesso."};}
+  catch(error){console.error("Falha ao agendar envio de BM",{detail:error instanceof Error?error.message:"Falha desconhecida"});return{error:error instanceof Error?error.message:"Não foi possível concluir o agendamento."};}
+}
+
+export async function sendBillingEmail(formData:FormData):Promise<BillingEmailActionState>{
+  try{await sendBillingEmailOrThrow(formData);return{success:"BM enviado e registrado no histórico."};}
+  catch(error){console.error("Falha ao enviar BM",{detail:error instanceof Error?error.message:"Falha desconhecida"});return{error:error instanceof Error?error.message:"Não foi possível concluir o envio."};}
 }
 
 const approveSchema=z.object({id:z.string().uuid(),confirmation:z.literal("APPROVE")});

@@ -1,20 +1,13 @@
 "use client";
 
 import { useActionState } from "react";
-import { scheduleBillingEmail, sendBillingEmail } from "@/app/(protected)/cobrancas/[id]/actions";
+import { scheduleBillingEmail, sendBillingEmail, type BillingEmailActionState } from "@/app/(protected)/cobrancas/[id]/actions";
 
-type State = { error?: string; success?: string };
 type Props = { id: string; sendIdempotencyKey: string; scheduleIdempotencyKey: string; billingNumber: string; documentVersion: number; to: string; cc: string; bcc: string; subject: string; body: string; emailReady: boolean };
 
-const message = (error: unknown) => error instanceof Error ? error.message : "Não foi possível concluir a operação.";
-
 export function BillingEmailForms(props: Props) {
-  const [sendState, sendAction, sending] = useActionState(async (_: State, data: FormData): Promise<State> => {
-    try { await sendBillingEmail(data); return { success: "BM enviado e registrado no histórico." }; } catch (error) { return { error: message(error) }; }
-  }, {});
-  const [scheduleState, scheduleAction, scheduling] = useActionState(async (_: State, data: FormData): Promise<State> => {
-    try { await scheduleBillingEmail(data); return { success: "Envio do BM agendado com sucesso." }; } catch (error) { return { error: message(error) }; }
-  }, {});
+  const [sendState, sendAction, sending] = useActionState(async (_: BillingEmailActionState, data: FormData): Promise<BillingEmailActionState> => sendBillingEmail(data), {});
+  const [scheduleState, scheduleAction, scheduling] = useActionState(async (_: BillingEmailActionState, data: FormData): Promise<BillingEmailActionState> => scheduleBillingEmail(data), {});
 
   return <>
     <form action={sendAction} className="space-y-3"><input type="hidden" name="id" value={props.id}/><input type="hidden" name="idempotencyKey" value={props.sendIdempotencyKey}/>
