@@ -108,13 +108,13 @@ export async function sendAllBillingsForCompetence(_: BillingEmailActionState, f
   for (const billing of billings) {
     try {
       if (billing.status === "CALCULATED") { const pdfForm = new FormData(); pdfForm.set("id", billing.id); await generateBillingPdf(pdfForm); generatedPdf += 1; }
-      const [recipientsResult, itemsResult] = await Promise.all([admin.from("billing_recipients").select("email,recipient_type").eq("billing_id", billing.id), admin.from("billing_items").select("id", { count: "exact", head: true }).eq("billing_id", billing.id)]);
-      if (recipientsResult.error || itemsResult.error) throw new Error("Não foi possível preparar destinatários ou itens.");
+      const [recipientsResult, itemsResult, adjustmentsResult] = await Promise.all([admin.from("billing_recipients").select("email,recipient_type").eq("billing_id", billing.id), admin.from("billing_items").select("id", { count: "exact", head: true }).eq("billing_id", billing.id), admin.from("billing_applied_adjustments").select("type_snapshot,reason_snapshot,total_snapshot").eq("billing_id", billing.id).order("created_at").order("id")]);
+      if (recipientsResult.error || itemsResult.error || adjustmentsResult.error) throw new Error("Não foi possível preparar destinatários, itens ou ajustes.");
       const recipientRows = recipientsResult.data ?? []; const join = (type: string) => recipientRows.filter(row => row.recipient_type === type).map(row => row.email).join(", ");
       if (!join("TO")) throw new Error("não possui destinatário principal.");
       const company = related<{ name: string }>(billing.companies)?.name ?? "Empresa"; const unit = related<{ name: string }>(billing.billing_units)?.name ?? "Departamento"; const period = related<{ reference_year: number; reference_month: number }>(billing.billing_periods);
       if (!period) throw new Error("não possui competência.");
-      const email = buildBillingEmail({ companyName: company, unitName: unit, month: period.reference_month, year: period.reference_year, assetCount: itemsResult.count ?? 0, finalAmount: Number(billing.final_amount), debitsAmount: Number(billing.debits_amount), creditsAmount: Number(billing.credits_amount), discountAmount: Number(billing.discount_amount) }, template.template);
+      const email = buildBillingEmail({ companyName: company, unitName: unit, month: period.reference_month, year: period.reference_year, assetCount: itemsResult.count ?? 0, finalAmount: Number(billing.final_amount), debitsAmount: Number(billing.debits_amount), creditsAmount: Number(billing.credits_amount), discountAmount: Number(billing.discount_amount), adjustments: (adjustmentsResult.data ?? []).map((adjustment) => ({ type: adjustment.type_snapshot, reason: adjustment.reason_snapshot, totalAmount: Number(adjustment.total_snapshot) })) }, template.template);
       const sendForm = new FormData(); sendForm.set("id", billing.id); sendForm.set("idempotencyKey", randomUUID()); sendForm.set("to", join("TO")); sendForm.set("cc", join("CC")); sendForm.set("bcc", join("BCC")); sendForm.set("subject", email.subject); sendForm.set("body", email.body);
       const result = await sendBillingEmail(sendForm); if (result.error) throw new Error(result.error); sent += 1;
     } catch (cause) { failures.push(`${billing.billing_number}: ${cause instanceof Error ? cause.message : "falha inesperada"}`); }

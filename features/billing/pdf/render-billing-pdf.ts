@@ -16,6 +16,7 @@ export type BillingPdfData = {
   discountAmount: number;
   finalAmount: number;
   calculationHash: string;
+  adjustments?: Array<{ type: string; reason: string; totalAmount: number }>;
   items: Array<{
     employee: string | null;
     hostname: string | null;
@@ -51,6 +52,7 @@ export async function renderBillingPdf(data: BillingPdfData) {
   const logo = await pdf.embedPng(sourceLogo.bytes);
 
   drawSummary(pdf, data, regular, bold, logo);
+  drawAdjustmentDetails(pdf, data, regular, bold, logo);
   drawDetails(pdf, data, regular, bold, logo);
 
   const pages = pdf.getPages();
@@ -59,6 +61,34 @@ export async function renderBillingPdf(data: BillingPdfData) {
     page.drawText(`Página ${index + 1} de ${pages.length}`, {x: width - 92, y: 25, size: 7, font: regular, color: slate});
   });
   return pdf.save();
+}
+
+function drawAdjustmentDetails(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, bold: PDFFont, logo: PDFImage) {
+  const adjustments = data.adjustments ?? [];
+  if (!adjustments.length) return;
+  let page = pdf.addPage(A4);
+  let y = 710;
+  const newPage = () => {
+    page = pdf.addPage(A4);
+    header(page, "AJUSTES APLICADOS", data.billingNumber, bold, regular, logo);
+    y = 710;
+    tableBar(page, y, ["TIPO", "MOTIVO", "VALOR"], [48, 145, 470], bold);
+    y -= 23;
+  };
+  header(page, "AJUSTES APLICADOS", data.billingNumber, bold, regular, logo);
+  tableBar(page, y, ["TIPO", "MOTIVO", "VALOR"], [48, 145, 470], bold);
+  y -= 23;
+  for (const adjustment of adjustments) {
+    const reasonLines = wrapPdfText(adjustment.reason, 300, regular, 8);
+    const height = Math.max(22, reasonLines.length * 10 + 10);
+    if (y - height < 62) newPage();
+    page.drawText(adjustmentTypeLabel(adjustment.type), {x: 48, y, size: 8, font: regular, color: navy});
+    reasonLines.forEach((line, index) => page.drawText(line, {x: 145, y: y - index * 10, size: 8, font: regular, color: navy}));
+    const signed = ["CREDIT", "DISCOUNT"].includes(adjustment.type) ? -Math.abs(adjustment.totalAmount) : Math.abs(adjustment.totalAmount);
+    drawAmount(page, signed, 460, 548, y, 8, bold, navy);
+    page.drawLine({start: {x: 42, y: y - height + 5}, end: {x: 553, y: y - height + 5}, thickness: 0.4, color: rgb(0.84, 0.87, 0.89)});
+    y -= height;
+  }
 }
 
 function drawSummary(pdf: PDFDocument, data: BillingPdfData, regular: PDFFont, bold: PDFFont, logo: PDFImage) {
@@ -212,3 +242,4 @@ function drawAmount(page: PDFPage, value: number, left: number, right: number, y
 }
 function dateBr(value: string) { const [y, m, d] = value.split("-"); return y && m && d ? `${d}/${m}/${y}` : value; }
 function fit(value: string, max: number) { return value.length <= max ? value : `${value.slice(0, Math.max(1, max - 3))}...`; }
+function adjustmentTypeLabel(type: string) { return ({ CREDIT: "Crédito", DISCOUNT: "Desconto", DEBIT: "Débito", DAMAGE: "Avaria", REPLACEMENT: "Substituição", PROPORTIONAL_OVERRIDE: "Ajuste proporcional" } as Record<string, string>)[type] ?? "Ajuste"; }
