@@ -37,6 +37,11 @@ describe("Boletim de Medição PDF", () => {
     expect(drawText.mock.calls.map(([text]) => text)).toContain("DATA DA MEDIÇÃO");
     expect(drawImage.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(drawImage).toHaveBeenCalledTimes(2);
+    for (const [image, options] of drawImage.mock.calls) {
+      expect(options?.width).toBeDefined();
+      expect(options?.height).toBeDefined();
+      expect(options!.width! / options!.height!).toBeCloseTo(image.width / image.height, 8);
+    }
     drawImage.mockRestore();
     drawText.mockRestore();
   });
