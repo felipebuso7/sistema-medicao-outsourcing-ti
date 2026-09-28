@@ -61,4 +61,10 @@ describe("Administração", () => {
     expect(m.invite).toHaveBeenCalledWith(expect.objectContaining({ type: "recovery", email: "teste@example.com", options: { redirectTo: "https://app.example.com/auth/recovery" } }));
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "PASSWORD_RESET_REQUESTED_BY_ADMIN" }));
   });
+  it("não permite redefinir a senha da conta OWNER", async () => {
+    m.roles.mockResolvedValue({ data: [{ role: "OWNER" }], error: null });
+    const data = form({ userId: "10000000-0000-4000-8000-000000000001", email: "teste@example.com" });
+    expect((await sendUserPasswordReset({}, data)).error).toContain("OWNER");
+    expect(m.invite).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import { decryptGoogleRefreshToken, encryptGoogleRefreshToken, exchangeGoogleCode, verifyGoogleState } from "@/lib/google/oauth";
 import { getCurrentUser } from "@/services/auth/get-current-user";
 

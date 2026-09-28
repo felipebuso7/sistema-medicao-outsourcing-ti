@@ -5,19 +5,25 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/services/auth/get-current-user";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { APP_ROLES } from "@/types/auth";
+import { APP_ROLES, type UserContext } from "@/types/auth";
 import { templateSchema } from "@/features/email/template";
 import { getEmailConfiguration, getEmailProvider } from "@/features/email/email-provider";
 import { buildPlatformAccessEmail } from "@/features/email/platform-access-email";
 
 export type AdminState = { error?: string; success?: string; version?: number };
 const userSchema=z.object({userId:z.string().uuid(),name:z.string().trim().min(2).max(160),email:z.string().trim().email(),role:z.enum(APP_ROLES)});
-export async function updatePlatformUser(_:AdminState,data:FormData):Promise<AdminState>{const actor=await getCurrentUser();const parsed=userSchema.safeParse({userId:data.get("userId"),name:data.get("name"),email:data.get("email"),role:data.get("role")});if(!actor?.roles.includes("ADMIN"))return{error:"Acesso exclusivo de administradores."};if(!parsed.success)return{error:"Revise nome, e-mail e perfil."};const admin=createAdminClient();const updated=await admin.auth.admin.updateUserById(parsed.data.userId,{email:parsed.data.email,user_metadata:{full_name:parsed.data.name}});if(updated.error)return{error:"Não foi possível atualizar o usuário."};const profile=await admin.from("profiles").update({full_name:parsed.data.name}).eq("id",parsed.data.userId);const roles=await admin.from("user_roles").delete().eq("user_id",parsed.data.userId);const grant=await admin.from("user_roles").insert({user_id:parsed.data.userId,role:parsed.data.role,granted_by:actor.id});if(profile.error||roles.error||grant.error)return{error:"Usuário atualizado parcialmente. Revise o perfil e as permissões."};await admin.from("audit_logs").insert({user_id:actor.id,action:"USER_UPDATED",entity_type:"profiles",entity_id:parsed.data.userId,metadata:{email:parsed.data.email,role:parsed.data.role}});revalidatePath("/administracao");return{success:"Usuário atualizado."};}
-export async function togglePlatformUser(_:AdminState,data:FormData):Promise<AdminState>{const actor=await getCurrentUser();const parsed=z.object({userId:z.string().uuid(),active:z.enum(["true","false"])}).safeParse({userId:data.get("userId"),active:data.get("active")});if(!actor?.roles.includes("ADMIN"))return{error:"Acesso exclusivo de administradores."};if(!parsed.success||parsed.data.userId===actor.id)return{error:"Não é permitido bloquear a própria conta."};const active=parsed.data.active==="true";const result=await createAdminClient().from("profiles").update({active}).eq("id",parsed.data.userId);if(result.error)return{error:"Não foi possível alterar o bloqueio."};revalidatePath("/administracao");return{success:active?"Usuário desbloqueado.":"Usuário bloqueado."};}
-export async function deletePlatformUser(_:AdminState,data:FormData):Promise<AdminState>{const actor=await getCurrentUser();const id=z.string().uuid().safeParse(data.get("userId"));if(!actor?.roles.includes("ADMIN"))return{error:"Acesso exclusivo de administradores."};if(!id.success||id.data===actor.id)return{error:"Não é permitido excluir a própria conta."};const admin=createAdminClient();const deleted=await admin.auth.admin.deleteUser(id.data);if(deleted.error)return{error:"Não foi possível excluir o usuário."};await admin.from("audit_logs").insert({user_id:actor.id,action:"USER_DELETED",entity_type:"profiles",entity_id:id.data});revalidatePath("/administracao");return{success:"Usuário excluído."};}
+const canAdminister = (actor: UserContext | null): actor is UserContext => Boolean(actor?.roles.some((role) => role === "ADMIN" || role === "OWNER"));
+async function ownerTargetError(userId: string) {
+  const result = await createAdminClient().from("user_roles").select("role").eq("user_id", userId);
+  if (result.error) return "Não foi possível verificar a proteção do usuário. Atualize a página e tente novamente.";
+  return result.data?.some((row) => row.role === "OWNER") ? "A conta OWNER é protegida e não pode ser alterada, bloqueada, excluída nem ter a senha redefinida pela administração." : null;
+}
+export async function updatePlatformUser(_:AdminState,data:FormData):Promise<AdminState>{const actor=await getCurrentUser();const parsed=userSchema.safeParse({userId:data.get("userId"),name:data.get("name"),email:data.get("email"),role:data.get("role")});if(!canAdminister(actor))return{error:"Acesso exclusivo de administradores."};if(!parsed.success)return{error:"Revise nome, e-mail e perfil."};const protectedTarget=await ownerTargetError(parsed.data.userId);if(protectedTarget)return{error:protectedTarget};const admin=createAdminClient();const updated=await admin.auth.admin.updateUserById(parsed.data.userId,{email:parsed.data.email,user_metadata:{full_name:parsed.data.name}});if(updated.error)return{error:"Não foi possível atualizar o usuário."};const profile=await admin.from("profiles").update({full_name:parsed.data.name}).eq("id",parsed.data.userId);const roles=await admin.from("user_roles").delete().eq("user_id",parsed.data.userId);const grant=await admin.from("user_roles").insert({user_id:parsed.data.userId,role:parsed.data.role,granted_by:actor.id});if(profile.error||roles.error||grant.error)return{error:"Usuário atualizado parcialmente. Revise o perfil e as permissões."};await admin.from("audit_logs").insert({user_id:actor.id,action:"USER_UPDATED",entity_type:"profiles",entity_id:parsed.data.userId,metadata:{email:parsed.data.email,role:parsed.data.role}});revalidatePath("/administracao");return{success:"Usuário atualizado."};}
+export async function togglePlatformUser(_:AdminState,data:FormData):Promise<AdminState>{const actor=await getCurrentUser();const parsed=z.object({userId:z.string().uuid(),active:z.enum(["true","false"])}).safeParse({userId:data.get("userId"),active:data.get("active")});if(!canAdminister(actor))return{error:"Acesso exclusivo de administradores."};if(!parsed.success||parsed.data.userId===actor.id)return{error:"Não é permitido bloquear a própria conta."};const protectedTarget=await ownerTargetError(parsed.data.userId);if(protectedTarget)return{error:protectedTarget};const active=parsed.data.active==="true";const result=await createAdminClient().from("profiles").update({active}).eq("id",parsed.data.userId);if(result.error)return{error:"Não foi possível alterar o bloqueio."};revalidatePath("/administracao");return{success:active?"Usuário desbloqueado.":"Usuário bloqueado."};}
+export async function deletePlatformUser(_:AdminState,data:FormData):Promise<AdminState>{const actor=await getCurrentUser();const id=z.string().uuid().safeParse(data.get("userId"));if(!canAdminister(actor))return{error:"Acesso exclusivo de administradores."};if(!id.success||id.data===actor.id)return{error:"Não é permitido excluir a própria conta."};const protectedTarget=await ownerTargetError(id.data);if(protectedTarget)return{error:protectedTarget};const admin=createAdminClient();const deleted=await admin.auth.admin.deleteUser(id.data);if(deleted.error)return{error:"Não foi possível excluir o usuário."};await admin.from("audit_logs").insert({user_id:actor.id,action:"USER_DELETED",entity_type:"profiles",entity_id:id.data});revalidatePath("/administracao");return{success:"Usuário excluído."};}
 export async function uploadDocumentLogo(_: AdminState, data: FormData): Promise<AdminState> {
   const actor = await getCurrentUser();
-  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
   const file = data.get("logo");
   if (!(file instanceof File) || file.size === 0) return { error: "Selecione o arquivo PNG do logo." };
   if (file.type !== "image/png") return { error: "Use um arquivo PNG, de preferência com fundo transparente." };
@@ -31,7 +37,7 @@ export async function uploadDocumentLogo(_: AdminState, data: FormData): Promise
 }
 export async function saveBmTemplate(_: AdminState, data: FormData): Promise<AdminState> {
   const actor = await getCurrentUser();
-  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
   const parsed = templateSchema.safeParse({ subject: data.get("subject"), body: data.get("body") });
   const version = z.coerce.number().int().min(0).safeParse(data.get("version"));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
@@ -47,7 +53,7 @@ export async function saveBmTemplate(_: AdminState, data: FormData): Promise<Adm
 
 export async function invitePlatformUser(_: AdminState, data: FormData): Promise<AdminState> {
   const actor = await getCurrentUser();
-  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
   const parsed = z.object({ email: z.string().trim().email(), name: z.string().trim().min(2).max(160), role: z.enum(APP_ROLES) }).safeParse({ email: data.get("email"), name: data.get("name"), role: data.get("role") });
   if (!parsed.success) return { error: "Revise nome, e-mail e perfil de acesso." };
   let origin: URL;
@@ -75,9 +81,11 @@ export async function invitePlatformUser(_: AdminState, data: FormData): Promise
 
 export async function sendUserPasswordReset(_: AdminState, data: FormData): Promise<AdminState> {
   const actor = await getCurrentUser();
-  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
   const parsed = z.object({ userId: z.string().uuid(), email: z.string().trim().email() }).safeParse({ userId: data.get("userId"), email: data.get("email") });
   if (!parsed.success) return { error: "Usuário inválido. Atualize a página." };
+  const protectedTarget = await ownerTargetError(parsed.data.userId);
+  if (protectedTarget) return { error: protectedTarget };
   const origin = process.env.APP_URL;
   if (!origin?.startsWith("https://") && !origin?.startsWith("http://localhost")) return { error: "APP_URL inválida para recuperação." };
   const admin = createAdminClient();
@@ -95,7 +103,7 @@ export async function sendUserPasswordReset(_: AdminState, data: FormData): Prom
 
 export async function reviewAccessRequest(_: AdminState, data: FormData): Promise<AdminState> {
   const actor = await getCurrentUser();
-  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
   const parsed = z.object({ requestId: z.string().uuid(), decision: z.enum(["APPROVE", "REJECT"]), role: z.enum(APP_ROLES) }).safeParse({ requestId: data.get("requestId"), decision: data.get("decision"), role: data.get("role") });
   if (!parsed.success) return { error: "Solicitação inválida. Atualize a página." };
   const admin = createAdminClient();
@@ -122,7 +130,7 @@ export async function reviewAccessRequest(_: AdminState, data: FormData): Promis
 export async function sendEmailConfigurationTest(_: AdminState): Promise<AdminState> {
   void _;
   const actor = await getCurrentUser();
-  if (!actor?.roles.includes("ADMIN")) return { error: "Acesso exclusivo de administradores." };
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
   const configuration = getEmailConfiguration();
   if (!configuration.ready) return { error: "O envio real ainda está desativado ou incompleto. Configure o provedor de e-mail na Vercel." };
   const recipient = process.env.ADMIN_NOTIFICATION_EMAIL?.trim();
@@ -138,4 +146,29 @@ export async function sendEmailConfigurationTest(_: AdminState): Promise<AdminSt
     if (/timeout|etimedout|econn/i.test(detail)) return { error: "Não foi possível conectar ao servidor SMTP. Revise SMTP_HOST, SMTP_PORT e as regras de acesso do provedor." };
     return { error: `O teste por ${configuration.provider} falhou. Revise as credenciais e o remetente configurados.` };
   }
+}
+
+export async function setPlatformSuspension(_: AdminState, data: FormData): Promise<AdminState> {
+  const actor = await getCurrentUser();
+  if (!actor?.roles.includes("OWNER")) return { error: "A suspensão global é exclusiva da conta OWNER." };
+  const parsed = z.object({ suspended: z.enum(["true", "false"]), reason: z.string().trim().max(500) }).safeParse({
+    suspended: data.get("suspended"),
+    reason: data.get("reason") ?? "",
+  });
+  if (!parsed.success) return { error: "Revise a solicitação de suspensão." };
+  const client = await createClient();
+  const result = await client.rpc("set_platform_suspension", {
+    p_suspended: parsed.data.suspended === "true",
+    p_reason: parsed.data.reason || null,
+  });
+  if (result.error) return { error: "Não foi possível alterar a suspensão global. Confirme se a migração OWNER foi aplicada." };
+  await createAdminClient().from("audit_logs").insert({
+    user_id: actor.id,
+    action: parsed.data.suspended === "true" ? "PLATFORM_SUSPENDED" : "PLATFORM_RESUMED",
+    entity_type: "platform_control",
+    metadata: { reason: parsed.data.reason || null },
+  });
+  revalidatePath("/");
+  revalidatePath("/administracao");
+  return { success: parsed.data.suspended ? "Plataforma suspensa. Apenas a conta OWNER poderá entrar." : "Plataforma reativada para os demais usuários." };
 }

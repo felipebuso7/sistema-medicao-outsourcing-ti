@@ -3,22 +3,24 @@ import { getCurrentUser } from "@/services/auth/get-current-user";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { loadBmTemplate } from "@/services/email/load-bm-template";
-import { AccessRequestReview, BmTemplateForm, DocumentLogoForm, EmailConfigurationTest, InviteUserForm, PlatformUserActions } from "@/components/admin/admin-forms";
+import { AccessRequestReview, BmTemplateForm, DocumentLogoForm, EmailConfigurationTest, InviteUserForm, PlatformSuspensionForm, PlatformUserActions } from "@/components/admin/admin-forms";
 import { getEmailConfiguration } from "@/features/email/email-provider";
 import { isGoogleOAuthConfigured } from "@/lib/google/oauth";
+import { roleLabel, type AppRole } from "@/types/auth";
 
 export default async function AdministrationPage({ searchParams }: { searchParams: Promise<{ page?: string; google?: string }> }) {
   const actor = await getCurrentUser();
-  if (!actor?.roles.includes("ADMIN")) return <p className="rounded-xl border bg-white p-6">Acesso exclusivo de administradores.</p>;
+  if (!actor?.roles.some((role) => role === "ADMIN" || role === "OWNER")) return <p className="rounded-xl border bg-white p-6">Acesso exclusivo de administradores.</p>;
   const params = await searchParams;
   const page = /^\d+$/.test(params.page ?? "") ? Math.max(1, Math.min(10000, Number(params.page))) : 1;
   const admin = createAdminClient();
   const emailConfiguration = getEmailConfiguration();
-  const [users, config, accessRequests, documentLogo] = await Promise.all([
+  const [users, config, accessRequests, documentLogo, platformControl] = await Promise.all([
     admin.auth.admin.listUsers({ page, perPage: 50 }),
     loadBmTemplate(await createClient()),
     admin.from("access_requests").select("id,full_name,email,requested_at").eq("status", "PENDING").order("requested_at", { ascending: true }).limit(100),
     admin.storage.from("branding-assets").list("", { limit: 10, search: "document-logo.png" }),
+    admin.from("platform_control").select("suspended,suspension_reason").eq("singleton", true).maybeSingle(),
   ]);
   const googleConnection = await admin.from("google_oauth_connections").select("account_email,connected_at").eq("provider", "GOOGLE_WORKSPACE").maybeSingle();
   const ids = users.data?.users.map(user => user.id) ?? [];
@@ -36,10 +38,10 @@ export default async function AdministrationPage({ searchParams }: { searchParam
     <section className="overflow-x-auto rounded-xl border bg-white p-5"><h2 className="mb-4 text-lg font-bold">Usuários da plataforma</h2>
       {users.error || profiles.error || roles.error ? <p role="alert" className="text-red-800">Não foi possível carregar todos os dados de usuários. Atualize a página.</p> : <table className="w-full text-left text-sm"><thead><tr>{["Nome", "E-mail", "Perfis", "Situação", "Último acesso", "Ações"].map(label => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{(users.data?.users ?? []).map(user => {
         const profile = profiles.data?.find(row => row.id === user.id);
-        const role=roles.data?.find(row=>row.user_id===user.id)?.role??"TI_VIEWER";return <tr className="border-t" key={user.id}><td className="p-3">{profile?.full_name ?? "Sem perfil"}</td><td className="p-3">{user.email}</td><td className="p-3">{roles.data?.filter(row => row.user_id === user.id).map(row => row.role).join(", ") || "Sem permissão atribuída"}</td><td className="p-3">{!profile ? "Cadastro incompleto" : !profile.active ? "Inativo" : !user.email_confirmed_at ? "Aguardando confirmação" : "Ativo"}</td><td className="p-3">{user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "Nunca"}</td><td className="p-3">{user.email ? <PlatformUserActions userId={user.id} name={profile?.full_name??user.email} email={user.email} role={role} active={profile?.active??false}/> : "—"}</td></tr>;
+        const userRoles=roles.data?.filter(row => row.user_id === user.id).map(row => row.role as AppRole) ?? []; const role=userRoles.find(item=>item!=="OWNER")??"TI_VIEWER"; const isOwner=userRoles.includes("OWNER"); return <tr className="border-t" key={user.id}><td className="p-3">{profile?.full_name ?? "Sem perfil"}</td><td className="p-3">{user.email}</td><td className="p-3">{userRoles.map(roleLabel).join(", ") || "Sem permissão atribuída"}</td><td className="p-3">{!profile ? "Cadastro incompleto" : !profile.active ? "Inativo" : !user.email_confirmed_at ? "Aguardando confirmação" : "Ativo"}</td><td className="p-3">{user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "Nunca"}</td><td className="p-3">{user.email ? <PlatformUserActions userId={user.id} name={profile?.full_name??user.email} email={user.email} role={role} active={profile?.active??false} isOwner={isOwner}/> : "—"}</td></tr>;
       })}</tbody></table>}
       <div className="mt-4 flex gap-4 text-sm">{page > 1 && <Link className="underline" href={`/administracao?page=${page - 1}`}>Anterior</Link>}<span>Página {page}</span>{ids.length === 50 && <Link className="underline" href={`/administracao?page=${page + 1}`}>Próxima</Link>}</div>
     </section>
-    <div className="grid items-start gap-6 xl:grid-cols-2"><InviteUserForm/><EmailConfigurationTest configuration={emailConfiguration}/><DocumentLogoForm customized={Boolean(documentLogo.data?.some(file => file.name === "document-logo.png"))}/><BmTemplateForm {...config}/></div>
+    <div className="grid items-start gap-6 xl:grid-cols-2">{actor.roles.includes("OWNER") ? <PlatformSuspensionForm suspended={Boolean(platformControl.data?.suspended)} reason={platformControl.data?.suspension_reason ?? null}/> : null}<InviteUserForm/><EmailConfigurationTest configuration={emailConfiguration}/><DocumentLogoForm customized={Boolean(documentLogo.data?.some(file => file.name === "document-logo.png"))}/><BmTemplateForm {...config}/></div>
   </div>;
 }

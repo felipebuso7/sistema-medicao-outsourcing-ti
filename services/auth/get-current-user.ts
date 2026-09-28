@@ -10,9 +10,10 @@ export async function getCurrentUser(): Promise<UserContext | null> {
   if (error || !data?.claims?.sub) redirect("/login");
 
   const userId = data.claims.sub;
-  const [{ data: profile }, { data: roleRows }] = await Promise.all([
+  const [{ data: profile }, { data: roleRows }, { data: suspended }] = await Promise.all([
     supabase.from("profiles").select("full_name, active").eq("id", userId).maybeSingle(),
     supabase.from("user_roles").select("role").eq("user_id", userId),
+    supabase.rpc("is_platform_suspended"),
   ]);
 
   if (profile && !profile.active) {
@@ -20,10 +21,16 @@ export async function getCurrentUser(): Promise<UserContext | null> {
     redirect("/login?error=inactive");
   }
 
+  const roles = (roleRows?.map((item) => item.role) ?? []) as AppRole[];
+  if (suspended && !roles.includes("OWNER")) {
+    await supabase.auth.signOut();
+    redirect("/login?error=suspended");
+  }
+
   return {
     id: userId,
     email: typeof data.claims.email === "string" ? data.claims.email : "",
     fullName: profile?.full_name ?? (typeof data.claims.email === "string" ? data.claims.email : "Usuário"),
-    roles: (roleRows?.map((item) => item.role) ?? []) as AppRole[],
+    roles,
   };
 }

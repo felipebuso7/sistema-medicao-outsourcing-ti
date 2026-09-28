@@ -35,6 +35,14 @@ export async function login(_: LoginState, formData: FormData): Promise<LoginSta
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error) return { error: "Credenciais inválidas ou usuário sem acesso." };
+  const [{ data: claims }, { data: control }] = await Promise.all([
+    supabase.auth.getClaims(),
+    supabase.from("platform_control").select("suspended").eq("singleton", true).maybeSingle(),
+  ]);
+  if (control?.suspended && claims?.claims?.sub) {
+    const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", claims.claims.sub);
+    if (!roles?.some(item => item.role === "OWNER")) { await supabase.auth.signOut(); return { error: "A plataforma está temporariamente suspensa. Entre em contato com o proprietário do sistema." }; }
+  }
   redirect("/dashboard");
 }
 
