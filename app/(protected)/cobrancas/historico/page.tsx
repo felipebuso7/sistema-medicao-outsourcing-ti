@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DiscardPeriodButton } from "@/components/billing/discard-period-button";
 import { CancelBillingForm } from "@/components/billing/cancel-billing-form";
 import { HideCancelledBillingButton } from "@/components/billing/hide-cancelled-billing-button";
+import { SendAllBillingsButton } from "@/components/billing/send-all-billings-button";
 
 type Relation<T> = T | T[] | null;
 type Billing = {
@@ -59,6 +60,7 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
         <p className="mt-1 text-sm text-slate-500">{competence ? "Acompanhe e execute a próxima ação de cada departamento." : "Últimos 100 boletins, com suas versões por competência, empresa e departamento."}</p></div>
       <Link href="/cobrancas/gerar" className="rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-sm font-bold text-white">Iniciar novo fechamento</Link>
     </header>
+    {competence && pendingCount ? <section className="flex justify-end"><SendAllBillingsButton competence={competence} count={pendingCount}/></section> : null}
     <section className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
       <h3 className="font-bold">Fluxo mensal persistente</h3>
       <p className="mt-2">1. Iniciar e calcular · 2. Gerar e salvar · 3. Gerar PDF e enviar · 4. Corrigir e reenviar, se necessário · 5. Após 72 horas do último envio real, liberar para o Fiscal · 6. Enviar o consolidado e encerrar a competência.</p>

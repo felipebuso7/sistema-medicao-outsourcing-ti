@@ -18,7 +18,7 @@ export type EmailConfiguration = { mode: EmailMode; provider: string; ready: boo
 
 type Transport = { sendMail(input: Record<string, unknown>): Promise<{ messageId?: string; accepted?: unknown[]; rejected?: unknown[] }> };
 type Fetcher = typeof fetch;
-export const SERVICIA_EMAIL_SIGNATURE = "GESTÃO DE OUTSOURCING | SERVICIA";
+export const SERVICIA_EMAIL_SIGNATURE = "Gestão de Outsourcing | Servicia";
 export const SERVICIA_EMAIL_DISPLAY_NAME = "Servicia - Outsourcing";
 
 function brandedFrom(value: string) {
@@ -26,14 +26,16 @@ function brandedFrom(value: string) {
 }
 
 export function ensureServiciaEmailSignature(text: string) {
-  return text.includes(SERVICIA_EMAIL_SIGNATURE) ? text : `${text.trimEnd()}\n\nAtenciosamente,\n${SERVICIA_EMAIL_SIGNATURE}`;
+  const withoutSignature = text.trimEnd().replace(/\n*(?:Atenciosamente,\s*\n)?(?:gestão de outsourcing\s*\|\s*servicia)\s*$/i, "").trimEnd();
+  return `${withoutSignature}\n\nAtenciosamente,\n${SERVICIA_EMAIL_SIGNATURE}`;
 }
 
 export function renderServiciaEmailHtml(text: string) {
   const signed = ensureServiciaEmailSignature(text);
   const escaped = signed.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const message = escaped.replace(new RegExp(`\\n*Atenciosamente,\\n${SERVICIA_EMAIL_SIGNATURE.replace("|", "\\|")}$`), "");
-  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0c2c3d;font-size:14px;line-height:1.55"><div style="white-space:pre-wrap">${message.trimEnd()}</div><div style="margin-top:28px;padding-top:12px;border-top:3px solid #ef762f;width:380px;max-width:100%"><strong style="font-family:Arial,Helvetica,sans-serif;font-size:21px;letter-spacing:.4px;color:#0c2c3d">servicia</strong><br><span style="font-size:10px;font-weight:700;letter-spacing:1px;color:#0c2c3d">${SERVICIA_EMAIL_SIGNATURE}</span></div></div>`;
+  const message = escaped.replace(/\n*Atenciosamente,\s*\nGestão de Outsourcing \| Servicia\s*$/i, "");
+  const baseUrl = (process.env.APP_URL ?? "https://oneflow.tec.br").replace(/\/$/, "");
+  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0c2c3d;font-size:14px;line-height:1.55"><div style="white-space:pre-wrap">${message.trimEnd()}</div><div style="margin-top:28px;padding-top:14px;border-top:3px solid #ef762f;width:400px;max-width:100%"><img src="${baseUrl}/images/servicia-facilities-logo.png" alt="Servicia Facilities Services" width="220" style="display:block;width:220px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none"/><div style="margin-top:8px;font-size:11px;font-weight:700;letter-spacing:.4px;color:#0c2c3d">${SERVICIA_EMAIL_SIGNATURE}</div></div></div>`;
 }
 
 function assertRecipients(message: EmailMessage) {

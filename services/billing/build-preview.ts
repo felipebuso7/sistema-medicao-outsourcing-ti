@@ -1,6 +1,6 @@
 import { adjustmentEffect, type AdjustmentType } from "../../features/adjustments/domain/adjustments";
 import { calculateAssetCharge, type BillingAdjustmentInput, type BillingPeriod } from "../../features/billing/domain/billing-engine";
-import { DEFAULT_DELIVERY_DATE } from "../../features/billing/domain/delivery-date";
+import { normalizeBillingDeliveryDate } from "../../features/billing/domain/delivery-date";
 
 export type PreviewAsset = { id:string;enabled:boolean;externalAssetId?:string|null;hostname:string|null;serial:string|null;employeeName:string|null;deliveredAt:string|null;companyId:string|null;companyName:string|null;companyBillingEnabled?:boolean;billingUnitId:string|null;billingUnitName:string|null;billingUnitBillingEnabled?:boolean;assetTypeId:string;assetTypeName?:string;manufacturer?:string|null;model?:string|null;patrimony?:string|null };
 export type PreviewRule = {id:string;assetTypeId:string;billingEnabled:boolean;monthlyPriceCents:number;pricingIssue?:string};
@@ -34,7 +34,7 @@ export function buildBillingPreview(input:{period:BillingPeriod;assets:PreviewAs
   if(!rule){issues.push({code:"MISSING_PRICE",message:"Tipo sem política comercial vigente; ativo desconsiderado no BM.",assetId:asset.id,blocking:false});continue}
   if(rule.pricingIssue){issues.push({code:"INVALID_PRICE_PERIOD",message:rule.pricingIssue,assetId:asset.id,blocking:true});continue}
   if(!rule.billingEnabled)continue;
-  const billableAsset: PreviewAsset={...asset,deliveredAt:asset.deliveredAt??DEFAULT_DELIVERY_DATE};
+  const billableAsset: PreviewAsset={...asset,deliveredAt:normalizeBillingDeliveryDate(asset.deliveredAt)};
   const adjustments=input.adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id);
   try{
    const charge=calculateAssetCharge({asset:{id:billableAsset.id,enabled:billableAsset.enabled,deliveredAt:billableAsset.deliveredAt!},period:input.period,pricingRule:{id:rule.id,billingEnabled:rule.billingEnabled,monthlyPriceCents:rule.monthlyPriceCents},adjustments});

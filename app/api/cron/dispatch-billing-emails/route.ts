@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 type Schedule = { id:string; billing_id:string; scheduled_by:string; to_addresses:string[]; cc_addresses:string[]; bcc_addresses:string[]; subject:string; body_snapshot:string; document_id:string; idempotency_key:string; attempt_count:number; billing_documents:{storage_path:string}|{storage_path:string}[]|null; };
 const documentPath=(value:Schedule["billing_documents"])=>Array.isArray(value)?value[0]?.storage_path:value?.storage_path;
-const withGoogleSheetLink=(body:string,url:string)=>{const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*Atenciosamente,\nGESTÃO DE OUTSOURCING \| SERVICIA\s*$/i,`\n\n${link}\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA`);};
+const withGoogleSheetLink=(body:string,url:string)=>{const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*(?:Atenciosamente,\s*\n)?(?:gestão de outsourcing\s*\|\s*servicia)\s*$/i,"").trimEnd()+`\n\n${link}`;};
 
 export async function GET(request:NextRequest){
   const secret=process.env.CRON_SECRET;

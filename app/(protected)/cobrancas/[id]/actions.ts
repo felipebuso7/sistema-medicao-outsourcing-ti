@@ -1,6 +1,6 @@
 "use server";
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -11,6 +11,9 @@ import { BILLING_PDF_TEMPLATE_VERSION, renderBillingPdf } from "@/features/billi
 import { getEmailProvider, type EmailResult } from "@/features/email/email-provider";
 import { createOrGetBillingGoogleSheet, isGoogleSheetsDeliveryReady } from "@/lib/google/sheets";
 import { canReleaseToFiscal } from "@/features/billing/domain/fiscal-eligibility";
+import { loadBmTemplate } from "@/services/email/load-bm-template";
+import { buildBillingEmail } from "@/features/email/billing-email";
+import { getEmailConfiguration } from "@/features/email/email-provider";
 
 export type BillingEmailActionState = { success?: string; error?: string };
 
@@ -36,7 +39,7 @@ const sendSchema=z.object({id:z.string().uuid(),idempotencyKey:z.string().uuid()
 const addresses=(value:string)=>value.split(/[,;\n]/).map(item=>item.trim().toLowerCase()).filter(Boolean);
 const scheduleSchema=sendSchema.extend({scheduledDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)});
 function parseBrazilSchedule(value:string){return new Date(`${value}T09:00:00-03:00`);}
-function withGoogleSheetLink(body:string,url:string){const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*Atenciosamente,\nGESTÃO DE OUTSOURCING \| SERVICIA\s*$/i,`\n\n${link}\n\nAtenciosamente,\nGESTÃO DE OUTSOURCING | SERVICIA`);}
+function withGoogleSheetLink(body:string,url:string){const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*(?:Atenciosamente,\s*\n)?(?:gestão de outsourcing\s*\|\s*servicia)\s*$/i,"").trimEnd()+`\n\n${link}`;}
 
 async function scheduleBillingEmailOrThrow(formData:FormData){
   const user=await authorized();if(!user)throw new Error("Perfil sem permissão para agendar o BM.");
@@ -87,6 +90,38 @@ export async function scheduleBillingEmail(formData:FormData):Promise<BillingEma
 export async function sendBillingEmail(formData:FormData):Promise<BillingEmailActionState>{
   try{await sendBillingEmailOrThrow(formData);return{success:"BM enviado e registrado no histórico."};}
   catch(error){console.error("Falha ao enviar BM",{detail:error instanceof Error?error.message:"Falha desconhecida"});return{error:error instanceof Error?error.message:"Não foi possível concluir o envio."};}
+}
+
+export async function sendAllBillingsForCompetence(_: BillingEmailActionState, formData: FormData): Promise<BillingEmailActionState> {
+  const user = await authorized();
+  if (!user) return { error: "Perfil sem permissão para enviar boletins." };
+  const competence = String(formData.get("competence") ?? "");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) return { error: "Competência inválida." };
+  if (!getEmailConfiguration().ready) return { error: "Configure o provedor de e-mail em Administração antes do envio em lote." };
+  const [year, month] = competence.split("-").map(Number); const admin = createAdminClient();
+  const { data: billings, error } = await admin.from("billings").select("id,status,billing_number,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("is_active_version", true).in("status", ["CALCULATED", "READY"]).eq("billing_periods.reference_year", year).eq("billing_periods.reference_month", month).order("billing_number");
+  if (error) return { error: "Não foi possível consultar os BMs pendentes desta competência." };
+  if (!billings?.length) return { error: "Não há BMs pendentes de emissão ou envio nesta competência." };
+  let template; try { template = await loadBmTemplate(admin); } catch { return { error: "Não foi possível carregar o template de e-mail." }; }
+  const failures: string[] = []; let sent = 0; let generatedPdf = 0;
+  const related = <T,>(value: T | T[] | null) => Array.isArray(value) ? value[0] ?? null : value;
+  for (const billing of billings) {
+    try {
+      if (billing.status === "CALCULATED") { const pdfForm = new FormData(); pdfForm.set("id", billing.id); await generateBillingPdf(pdfForm); generatedPdf += 1; }
+      const [recipientsResult, itemsResult] = await Promise.all([admin.from("billing_recipients").select("email,recipient_type").eq("billing_id", billing.id), admin.from("billing_items").select("id", { count: "exact", head: true }).eq("billing_id", billing.id)]);
+      if (recipientsResult.error || itemsResult.error) throw new Error("Não foi possível preparar destinatários ou itens.");
+      const recipientRows = recipientsResult.data ?? []; const join = (type: string) => recipientRows.filter(row => row.recipient_type === type).map(row => row.email).join(", ");
+      if (!join("TO")) throw new Error("não possui destinatário principal.");
+      const company = related<{ name: string }>(billing.companies)?.name ?? "Empresa"; const unit = related<{ name: string }>(billing.billing_units)?.name ?? "Departamento"; const period = related<{ reference_year: number; reference_month: number }>(billing.billing_periods);
+      if (!period) throw new Error("não possui competência.");
+      const email = buildBillingEmail({ companyName: company, unitName: unit, month: period.reference_month, year: period.reference_year, assetCount: itemsResult.count ?? 0, finalAmount: Number(billing.final_amount), debitsAmount: Number(billing.debits_amount), creditsAmount: Number(billing.credits_amount), discountAmount: Number(billing.discount_amount) }, template.template);
+      const sendForm = new FormData(); sendForm.set("id", billing.id); sendForm.set("idempotencyKey", randomUUID()); sendForm.set("to", join("TO")); sendForm.set("cc", join("CC")); sendForm.set("bcc", join("BCC")); sendForm.set("subject", email.subject); sendForm.set("body", email.body);
+      const result = await sendBillingEmail(sendForm); if (result.error) throw new Error(result.error); sent += 1;
+    } catch (cause) { failures.push(`${billing.billing_number}: ${cause instanceof Error ? cause.message : "falha inesperada"}`); }
+  }
+  revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas");
+  if (!sent) return { error: `Nenhum BM foi enviado. ${failures.slice(0, 3).join(" ")}` };
+  return { success: `${sent} BM(s) enviado(s)${generatedPdf ? `; ${generatedPdf} PDF(s) foram gerados automaticamente` : ""}.`, error: failures.length ? `${failures.length} BM(s) não foram enviados: ${failures.slice(0, 3).join(" ")}` : undefined };
 }
 
 const approveSchema=z.object({id:z.string().uuid(),confirmation:z.literal("APPROVE")});

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { decimalToCents } from "@/features/billing/domain/billing-engine";
 import { buildBillingPreview, type PreviewAdjustment, type PreviewAsset } from "./build-preview";
 import { selectPeriodPricing } from "./select-period-pricing";
-import { DEFAULT_DELIVERY_DATE } from "@/features/billing/domain/delivery-date";
+import { normalizeBillingDeliveryDate } from "@/features/billing/domain/delivery-date";
 
 const assetSelect = "id,external_asset_id,enabled,hostname,serial,employee_name,delivered_at,company_id,billing_unit_id,asset_type_id,manufacturer,model,patrimony,companies(name,billing_enabled,active),billing_units(name,billing_enabled,active),asset_types(display_name)";
 
@@ -32,7 +32,7 @@ export async function loadBillingPreview(client: SupabaseClient, competence: str
   const relation = <T>(value: unknown): T | undefined => Array.isArray(value) ? value[0] as T : value as T | undefined;
   const assets = assetRows.map(row => {
     const company = relation<{ name: string; billing_enabled: boolean; active: boolean }>(row.companies); const unit = relation<{ name: string; billing_enabled: boolean; active: boolean }>(row.billing_units); const assetType = relation<{ display_name: string }>(row.asset_types);
-    return { id: row.id, externalAssetId: row.external_asset_id, enabled: Boolean(row.enabled), hostname: row.hostname, serial: row.serial, employeeName: row.employee_name, deliveredAt: row.delivered_at ?? DEFAULT_DELIVERY_DATE, companyId: row.company_id, companyName: company?.name ?? null, companyBillingEnabled: Boolean(company?.billing_enabled && company.active), billingUnitId: row.billing_unit_id, billingUnitName: unit?.name ?? null, billingUnitBillingEnabled: Boolean(unit?.billing_enabled && unit.active), assetTypeId: row.asset_type_id, assetTypeName: assetType?.display_name ?? "Tipo", manufacturer: row.manufacturer, model: row.model, patrimony: row.patrimony } as PreviewAsset;
+    return { id: row.id, externalAssetId: row.external_asset_id, enabled: Boolean(row.enabled), hostname: row.hostname, serial: row.serial, employeeName: row.employee_name, deliveredAt: normalizeBillingDeliveryDate(typeof row.delivered_at === "string" ? row.delivered_at : null), companyId: row.company_id, companyName: company?.name ?? null, companyBillingEnabled: Boolean(company?.billing_enabled && company.active), billingUnitId: row.billing_unit_id, billingUnitName: unit?.name ?? null, billingUnitBillingEnabled: Boolean(unit?.billing_enabled && unit.active), assetTypeId: row.asset_type_id, assetTypeName: assetType?.display_name ?? "Tipo", manufacturer: row.manufacturer, model: row.model, patrimony: row.patrimony } as PreviewAsset;
   });
   const rules = selectPeriodPricing((rulesResult.data ?? []).map(row => ({ id: row.id, assetTypeId: row.asset_type_id, billingEnabled: row.billing_enabled, monthlyPriceCents: row.monthly_price ? decimalToCents(row.monthly_price) : 0, effectiveFrom: row.effective_from, effectiveTo: row.effective_to })), period.data.start_date, period.data.end_date);
   const approved = (adjustmentsResult.data ?? []).map(row => ({ id: row.id, type: row.type, reason: row.reason, amountCents: decimalToCents(row.amount), quantity: row.quantity, description: row.description, scope: row.scope, assetId: row.asset_id, companyId: row.company_id, billingUnitId: row.billing_unit_id })) as PreviewAdjustment[];
