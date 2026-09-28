@@ -17,7 +17,7 @@ export default async function AdjustmentsPage() {
     const client = await createClient();
     const [assetRows, adjustmentResult] = await Promise.all([
       loadAllActiveAssets(client),
-      client.from("billing_adjustments").select("id,type,reason,description,amount,status,created_at,billing_periods(reference_year,reference_month),assets(hostname,serial,employee_name)").order("created_at", { ascending: false }).limit(100),
+      client.from("billing_adjustments").select("id,type,reason,description,amount,status,created_at,billing_periods(reference_year,reference_month),assets(hostname,serial,employee_name)").neq("status", "CANCELLED").order("created_at", { ascending: false }).limit(100),
     ]);
     assets = assetRows.flatMap((asset) => {
       const company = related(asset.companies), unit = related(asset.billing_units), type = related(asset.asset_types);

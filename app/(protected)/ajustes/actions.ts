@@ -27,24 +27,27 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
   if (assetError || !asset || !asset.enabled) return { error: "Ativo não encontrado ou desativado." };
   if (!asset.serial || !asset.company_id || !asset.billing_unit_id) return { error: "O ativo precisa ter serial, empresa e obra/departamento vinculados." };
 
-  let competence = competenceFromIsoDate(data.adjustmentDate);
-  let targetPeriod: { id: string; status: string } | null = null;
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    const [year, month] = competence.split("-").map(Number);
-    const existingPeriod = await supabase.from("billing_periods").select("id,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
-    if (existingPeriod.error) return { error: "Não foi possível verificar a competência do ajuste." };
-    if (existingPeriod.data) {
-      const existingBilling = await supabase.from("billings").select("id").eq("billing_period_id", existingPeriod.data.id).eq("company_id", asset.company_id).eq("billing_unit_id", asset.billing_unit_id).eq("is_active_version", true).neq("status", "CANCELLED").limit(1).maybeSingle();
-      if (existingBilling.error) return { error: "Não foi possível verificar se já existe BM para a competência." };
-      if (!existingBilling.data && !["CLOSED", "CANCELLED"].includes(existingPeriod.data.status)) { targetPeriod = existingPeriod.data; break; }
-    } else {
-      const created = await supabase.from("billing_periods").insert({ reference_year: year, reference_month: month, start_date: `${competence}-01`, end_date: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) }).select("id,status").single();
-      if (created.error) return { error: "Não foi possível abrir a competência do ajuste." };
-      targetPeriod = created.data; break;
+  // A dated adjustment always belongs to the following month's BM. It must never silently
+  // move to a later competence, otherwise the financial effect becomes hard to audit.
+  const competence = nextCompetence(competenceFromIsoDate(data.adjustmentDate));
+  const [year, month] = competence.split("-").map(Number);
+  const existingPeriod = await supabase.from("billing_periods").select("id,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
+  if (existingPeriod.error) return { error: "Não foi possível verificar a competência do ajuste." };
+  let targetPeriod: { id: string; status: string } | null = existingPeriod.data;
+  if (targetPeriod) {
+    const existingBilling = await supabase.from("billings").select("id").eq("billing_period_id", targetPeriod.id).eq("company_id", asset.company_id).eq("billing_unit_id", asset.billing_unit_id).eq("is_active_version", true).neq("status", "CANCELLED").limit(1).maybeSingle();
+    if (existingBilling.error) return { error: "Não foi possível verificar se já existe BM para a competência." };
+    if (existingBilling.data || targetPeriod.status === "CLOSED") return { error: `O BM de ${formatCompetence(competence)} já foi iniciado ou encerrado para esta obra. Pause/corrija o BM para incluir o ajuste nesta competência; o sistema não o transferirá automaticamente para outro mês.` };
+    if (targetPeriod.status === "CANCELLED") {
+      const reopened = await supabase.from("billing_periods").update({ status: "OPEN" }).eq("id", targetPeriod.id);
+      if (reopened.error) return { error: `Não foi possível reabrir a competência ${formatCompetence(competence)} para o ajuste.` };
+      targetPeriod = { ...targetPeriod, status: "OPEN" };
     }
-    competence = nextCompetence(competence);
+  } else {
+    const created = await supabase.from("billing_periods").insert({ reference_year: year, reference_month: month, start_date: `${competence}-01`, end_date: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) }).select("id,status").single();
+    if (created.error) return { error: "Não foi possível abrir a competência do ajuste." };
+    targetPeriod = created.data;
   }
-  if (!targetPeriod) return { error: "Não foi encontrada uma competência futura disponível." };
 
   const datePtBr = data.adjustmentDate.split("-").reverse().join("/");
   const description = `[DATA_AJUSTE:${data.adjustmentDate}] ${data.description || data.reason}`;
