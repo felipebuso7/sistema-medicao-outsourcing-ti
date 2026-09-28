@@ -9,7 +9,8 @@ export interface InventoryImportRepository {
   startImport(input: { provider: string; idempotencyKey: string; requestedBy: string }): Promise<string>;
   recordErrors(importId: string, errors: ImportErrorInput[]): Promise<void>;
   applyAssets(importId: string, assets: NormalizedAsset[]): Promise<ImportCounters>;
-  finishImport(importId: string, input: ImportCounters & { receivedCount: number; errorCount: number; durationMs: number }): Promise<void>;
+  deactivateAssetsAbsentFromSnapshot(importId: string): Promise<number>;
+  finishImport(importId: string, input: ImportCounters & { receivedCount: number; errorCount: number; durationMs: number; deactivatedCount: number }): Promise<void>;
   failImport(importId: string, safeMessage: string, durationMs: number): Promise<void>;
 }
 
@@ -54,7 +55,13 @@ export class InventoryRepository implements InventoryImportRepository {
     return counters as ImportCounters;
   }
 
-  async finishImport(importId: string, input: ImportCounters & { receivedCount: number; errorCount: number; durationMs: number }) {
+  async deactivateAssetsAbsentFromSnapshot(importId: string) {
+    const { data, error } = await this.client.rpc("deactivate_assets_absent_from_inventory_import", { p_import_id: importId });
+    if (error) throw error;
+    return Number(data ?? 0);
+  }
+
+  async finishImport(importId: string, input: ImportCounters & { receivedCount: number; errorCount: number; durationMs: number; deactivatedCount: number }) {
     const { error } = await this.client.from("inventory_imports").update({
       status: input.errorCount ? "PARTIAL" : "SUCCEEDED",
       received_count: input.receivedCount,
@@ -62,6 +69,7 @@ export class InventoryRepository implements InventoryImportRepository {
       updated_count: input.updated_count,
       unchanged_count: input.unchanged_count,
       error_count: input.errorCount,
+      deactivated_count: input.deactivatedCount,
       duration_ms: input.durationMs,
       finished_at: new Date().toISOString(),
     }).eq("id", importId).eq("status", "RUNNING");

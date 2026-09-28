@@ -9,6 +9,7 @@ function repository(overrides: Partial<InventoryImportRepository> = {}): Invento
     startImport: vi.fn().mockResolvedValue("00000000-0000-4000-8000-000000000001"),
     recordErrors: vi.fn().mockResolvedValue(undefined),
     applyAssets: vi.fn().mockResolvedValue({ inserted_count: 1, updated_count: 0, unchanged_count: 0 }),
+    deactivateAssetsAbsentFromSnapshot: vi.fn().mockResolvedValue(0),
     finishImport: vi.fn().mockResolvedValue(undefined),
     failImport: vi.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -29,6 +30,7 @@ describe("importInventory", () => {
     const result = await importInventory({ provider, repository: repo, idempotencyKey: "00000000-0000-4000-8000-000000000002", requestedBy: "user" });
     expect(result).toMatchObject({ status: "SUCCEEDED", inserted: 1, errors: 0 });
     expect(repo.finishImport).toHaveBeenCalledOnce();
+    expect(repo.deactivateAssetsAbsentFromSnapshot).toHaveBeenCalledOnce();
   });
   it("devolve a execução concluída para a mesma chave", async () => {
     const repo = repository({ findByIdempotencyKey: vi.fn().mockResolvedValue({ id: "import", status: "SUCCEEDED", received_count: 1, inserted_count: 1, updated_count: 0, unchanged_count: 0, error_count: 0 }) });
@@ -76,6 +78,7 @@ describe("importInventory", () => {
 
     expect(result).toMatchObject({ status: "PARTIAL", received: 2, errors: 1 });
     expect(repo.recordErrors).toHaveBeenCalledWith(expect.any(String), [expect.objectContaining({ error_code: "DUPLICATE_EXTERNAL_KEY", external_key: "serial:S1" })]);
+    expect(repo.deactivateAssetsAbsentFromSnapshot).not.toHaveBeenCalled();
   });
 });
 

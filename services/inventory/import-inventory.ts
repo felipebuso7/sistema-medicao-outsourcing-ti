@@ -10,6 +10,7 @@ export type InventoryImportResult = {
   updated: number;
   unchanged: number;
   errors: number;
+  deactivated: number;
 };
 
 export async function importInventory(input: {
@@ -24,6 +25,7 @@ export async function importInventory(input: {
       importId: previous.id, status: previous.status,
       received: previous.received_count, inserted: previous.inserted_count,
       updated: previous.updated_count, unchanged: previous.unchanged_count, errors: previous.error_count,
+      deactivated: previous.deactivated_count ?? 0,
     } as InventoryImportResult;
   }
   if (previous) throw new Error(previous.status === "RUNNING" ? "Esta importação já está em andamento." : "Esta chave já pertence a uma tentativa encerrada com falha.");
@@ -55,9 +57,14 @@ export async function importInventory(input: {
 
     await input.repository.recordErrors(importId, errors);
     const counters = await input.repository.applyAssets(importId, normalized);
+    // Reconcile only a complete and valid source snapshot. A partial or empty response
+    // must never disable operational assets because of an upstream API failure.
+    const deactivated = errors.length === 0 && normalized.length > 0
+      ? await input.repository.deactivateAssetsAbsentFromSnapshot(importId)
+      : 0;
     const durationMs = Math.round(performance.now() - startedAt);
-    await input.repository.finishImport(importId, { ...counters, receivedCount: fetched.receivedCount, errorCount: errors.length, durationMs });
-    return { importId, status: errors.length ? "PARTIAL" : "SUCCEEDED", received: fetched.receivedCount, inserted: counters.inserted_count, updated: counters.updated_count, unchanged: counters.unchanged_count, errors: errors.length };
+    await input.repository.finishImport(importId, { ...counters, receivedCount: fetched.receivedCount, errorCount: errors.length, durationMs, deactivatedCount: deactivated });
+    return { importId, status: errors.length ? "PARTIAL" : "SUCCEEDED", received: fetched.receivedCount, inserted: counters.inserted_count, updated: counters.updated_count, unchanged: counters.unchanged_count, errors: errors.length, deactivated };
   } catch (error) {
     await input.repository.failImport(importId, "Falha na consulta ou persistência do inventário.", Math.round(performance.now() - startedAt));
     throw error;
