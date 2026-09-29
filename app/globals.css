@@ -20,3 +20,14 @@ body {
 }
 button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
+button {
+  transition: transform 150ms ease, box-shadow 150ms ease, opacity 150ms ease, filter 150ms ease;
+}
+button:not(:disabled):active {
+  transform: scale(0.975);
+  filter: brightness(0.96);
+}
+button[aria-busy="true"] {
+  cursor: progress;
+  filter: saturate(0.88);
+}
