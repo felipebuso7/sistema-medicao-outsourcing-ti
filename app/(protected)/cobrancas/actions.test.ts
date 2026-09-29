@@ -30,6 +30,15 @@ describe("geração de BM", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("generate_billing_transaction", expect.objectContaining({ p_items: [expect.objectContaining({ monthlyPrice: 17900, finalAmount: 17900, deliveryDate: "2026-08-01" })] }));
     expect(mocks.revalidate).toHaveBeenCalledWith("/cobrancas/historico");
   });
+  it("nunca aplica no BM atual um ajuste destinado a outra empresa ou departamento", async () => {
+    const data = preview();
+    (data as any).adjustments = [{ id: "adjustment", scope: "ASSET", assetId: "asset", companyId: "other-company", billingUnitId: "other-unit", type: "CREDIT", reason: "Crédito de outro departamento", amountCents: 17900, quantity: 1 }];
+    mocks.preview.mockResolvedValue(data);
+    await generateBillings({}, form());
+    const payload = mocks.rpc.mock.calls[0][1];
+    expect(payload.p_items[0].adjustments).toEqual([]);
+    expect(payload.p_group_adjustments).toEqual([]);
+  });
   it("bloqueia usuário sem permissão", async () => {
     mocks.user.mockResolvedValue(null); expect((await generateBillings({}, form())).error).toContain("permissão"); expect(mocks.rpc).not.toHaveBeenCalled();
   });
