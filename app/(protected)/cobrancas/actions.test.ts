@@ -32,7 +32,7 @@ describe("geração de BM", () => {
   });
   it("nunca aplica no BM atual um ajuste destinado a outra empresa ou departamento", async () => {
     const data = preview();
-    (data as any).adjustments = [{ id: "adjustment", scope: "ASSET", assetId: "asset", companyId: "other-company", billingUnitId: "other-unit", type: "CREDIT", reason: "Crédito de outro departamento", amountCents: 17900, quantity: 1 }];
+    (data as { adjustments: unknown[] }).adjustments = [{ id: "adjustment", scope: "ASSET", assetId: "asset", companyId: "other-company", billingUnitId: "other-unit", type: "CREDIT", reason: "Crédito de outro departamento", amountCents: 17900, quantity: 1 }];
     mocks.preview.mockResolvedValue(data);
     await generateBillings({}, form());
     const payload = mocks.rpc.mock.calls[0][1];

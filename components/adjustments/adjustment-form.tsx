@@ -29,7 +29,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
   const [targetSelection, setTargetSelection] = useState<{ assetId: string; billingUnitId: string } | null>(null);
   useEffect(() => {
     const query = serial.trim();
-    if (query.length < 2 || (selected && (selected.serial === query || selected.hostname === query))) { setMatches([]); setSearching(false); return; }
+    if (query.length < 2 || (selected && (selected.serial === query || selected.hostname === query))) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       setSearching(true);
@@ -42,6 +42,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
     }, 180);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [serial, selected]);
+  const canShowMatches = serial.trim().length >= 2 && !(selected && (selected.serial === serial.trim() || selected.hostname === serial.trim()));
   const defaultTargetId = selected ? targets.find((target) => target.companyName === selected.companyName && target.billingUnitName === selected.billingUnitName)?.id ?? "" : "";
   const targetBillingUnitId = targetSelection?.assetId === selected?.id ? targetSelection?.billingUnitId ?? "" : defaultTargetId;
   const selectedTarget = targets.find((target) => target.id === targetBillingUnitId) ?? null;
@@ -50,7 +51,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
   return <form action={action} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
     <div className="grid gap-4 md:grid-cols-3">
       <label className="grid gap-1 text-xs font-bold text-slate-600">Data do ajuste<input className={field} name="adjustmentDate" type="date" defaultValue={today} required/></label>
-      <label className="relative grid gap-1 text-xs font-bold text-slate-600 md:col-span-2">Número de série ou hostname do ativo<div className="flex items-center rounded-lg border border-slate-200 px-3 focus-within:border-[#ef762f]"><Search className="h-4 w-4 text-slate-400"/><input className="w-full px-2 py-2.5 text-sm outline-none" value={serial} onChange={(event) => { setSerial(event.target.value); if (selected && event.target.value !== selected.serial && event.target.value !== selected.hostname) setSelected(null); }} placeholder="Digite ao menos 2 caracteres para buscar" autoComplete="off" required/></div>{searching ? <span className="absolute right-3 top-9 text-[10px] text-slate-400">Buscando...</span> : null}{matches.length ? <div className="absolute z-20 top-[calc(100%-2px)] max-h-64 w-full overflow-y-auto rounded-b-lg border border-slate-200 bg-white py-1 shadow-lg">{matches.map((asset) => <button type="button" key={asset.id} onClick={() => { setSelected(asset); setSerial(asset.serial); setMatches([]); }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50"><strong className="block text-[#0c2c3d]">{asset.serial} · {asset.hostname ?? "Sem hostname"}</strong><span className="text-slate-500">{asset.companyName} · {asset.billingUnitName}</span></button>)}</div> : null}</label>
+      <label className="relative grid gap-1 text-xs font-bold text-slate-600 md:col-span-2">Número de série ou hostname do ativo<div className="flex items-center rounded-lg border border-slate-200 px-3 focus-within:border-[#ef762f]"><Search className="h-4 w-4 text-slate-400"/><input className="w-full px-2 py-2.5 text-sm outline-none" value={serial} onChange={(event) => { setSerial(event.target.value); if (selected && event.target.value !== selected.serial && event.target.value !== selected.hostname) setSelected(null); }} placeholder="Digite ao menos 2 caracteres para buscar" autoComplete="off" required/></div>{searching && canShowMatches ? <span className="absolute right-3 top-9 text-[10px] text-slate-400">Buscando...</span> : null}{matches.length && canShowMatches ? <div className="absolute z-20 top-[calc(100%-2px)] max-h-64 w-full overflow-y-auto rounded-b-lg border border-slate-200 bg-white py-1 shadow-lg">{matches.map((asset) => <button type="button" key={asset.id} onClick={() => { setSelected(asset); setSerial(asset.serial); setMatches([]); }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50"><strong className="block text-[#0c2c3d]">{asset.serial} · {asset.hostname ?? "Sem hostname"}</strong><span className="text-slate-500">{asset.companyName} · {asset.billingUnitName}</span></button>)}</div> : null}</label>
       <input type="hidden" name="assetId" value={selected?.id ?? ""}/>
     </div>
 

@@ -16,6 +16,7 @@ const batchSchema = z.object({ batchId: z.string().uuid() });
 const closeSchema = z.object({ batchId: z.string().uuid(), idempotencyKey: z.string().uuid(), confirmation: z.literal("CLOSE") });
 const sendSchema = z.object({ batchId: z.string().uuid(), idempotencyKey: z.string().uuid(), to: z.string().min(3), cc: z.string(), subject: z.string().trim().min(5).max(240), body: z.string().trim().min(20).max(10_000) });
 const addresses = (value: string) => value.split(/[,;\n]/).map((item) => item.trim().toLowerCase()).filter(Boolean);
+export type FiscalEmailState = { error?: string; success?: string };
 
 async function authorized() {
   const user = await getCurrentUser();
@@ -77,8 +78,8 @@ export async function generateFiscalDocument(formData: FormData) {
   revalidatePath("/fiscal");
 }
 
-export async function sendFiscalEmail(formData: FormData) {
-  const user = await authorized(); if (!user) return;
+async function sendFiscalEmailOrThrow(formData: FormData) {
+  const user = await authorized(); if (!user) throw new Error("Perfil sem permissão para enviar o faturamento ao Fiscal.");
   const parsed = sendSchema.safeParse({ batchId: formData.get("batchId"), idempotencyKey: formData.get("idempotencyKey"), to: formData.get("to"), cc: formData.get("cc") ?? "", subject: formData.get("subject"), body: formData.get("body") });
   if (!parsed.success) throw new Error("Revise destinatários, assunto e mensagem do envio fiscal.");
   const to = addresses(parsed.data.to), cc = addresses(parsed.data.cc), all = [...to, ...cc];
@@ -123,6 +124,15 @@ export async function sendFiscalEmail(formData: FormData) {
     if (recorded.error) throw new Error("O provedor confirmou o envio, mas a evidência não pôde ser registrada. Verifique o log antes de reenviar.");
   }
   revalidatePath("/fiscal");
+}
+
+export async function sendFiscalEmail(_: FiscalEmailState, formData: FormData): Promise<FiscalEmailState> {
+  try {
+    await sendFiscalEmailOrThrow(formData);
+    return { success: "Faturamento enviado ao Fiscal e registrado no histórico." };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Não foi possível enviar o faturamento ao Fiscal." };
+  }
 }
 
 export async function closeFiscalPeriod(formData: FormData) {

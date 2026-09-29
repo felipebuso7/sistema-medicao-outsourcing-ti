@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/services/auth/get-current-user";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { loadBmTemplate } from "@/services/email/load-bm-template";
-import { AccessRequestReview, BmTemplateForm, DocumentLogoForm, EmailConfigurationTest, InviteUserForm, PlatformSuspensionForm, PlatformUserActions } from "@/components/admin/admin-forms";
+import { AccessRequestReview, BmTemplateForm, DocumentLogoForm, EmailConfigurationTest, FiscalRecipientsForm, InviteUserForm, PlatformSuspensionForm, PlatformUserActions } from "@/components/admin/admin-forms";
 import { getEmailConfiguration } from "@/features/email/email-provider";
 import { isGoogleOAuthConfigured } from "@/lib/google/oauth";
 import { roleLabel, type AppRole } from "@/types/auth";
@@ -15,12 +15,13 @@ export default async function AdministrationPage({ searchParams }: { searchParam
   const page = /^\d+$/.test(params.page ?? "") ? Math.max(1, Math.min(10000, Number(params.page))) : 1;
   const admin = createAdminClient();
   const emailConfiguration = getEmailConfiguration();
-  const [users, config, accessRequests, documentLogo, platformControl] = await Promise.all([
+  const [users, config, accessRequests, documentLogo, platformControl, fiscalRecipients] = await Promise.all([
     admin.auth.admin.listUsers({ page, perPage: 50 }),
     loadBmTemplate(await createClient()),
     admin.from("access_requests").select("id,full_name,email,requested_at").eq("status", "PENDING").order("requested_at", { ascending: true }).limit(100),
     admin.storage.from("branding-assets").list("", { limit: 10, search: "document-logo.png" }),
     admin.from("platform_control").select("suspended,suspension_reason").eq("singleton", true).maybeSingle(),
+    admin.from("fiscal_email_settings").select("to_addresses,cc_addresses").eq("singleton", true).maybeSingle(),
   ]);
   const googleConnection = await admin.from("google_oauth_connections").select("account_email,connected_at").eq("provider", "GOOGLE_WORKSPACE").maybeSingle();
   const ids = users.data?.users.map(user => user.id) ?? [];
@@ -42,6 +43,6 @@ export default async function AdministrationPage({ searchParams }: { searchParam
       })}</tbody></table>}
       <div className="mt-4 flex gap-4 text-sm">{page > 1 && <Link className="underline" href={`/administracao?page=${page - 1}`}>Anterior</Link>}<span>Página {page}</span>{ids.length === 50 && <Link className="underline" href={`/administracao?page=${page + 1}`}>Próxima</Link>}</div>
     </section>
-    <div className="grid items-start gap-6 xl:grid-cols-2">{actor.roles.includes("OWNER") ? <PlatformSuspensionForm suspended={Boolean(platformControl.data?.suspended)} reason={platformControl.data?.suspension_reason ?? null}/> : null}<InviteUserForm/><EmailConfigurationTest configuration={emailConfiguration}/><DocumentLogoForm customized={Boolean(documentLogo.data?.some(file => file.name === "document-logo.png"))}/><BmTemplateForm {...config}/></div>
+    <div className="grid items-start gap-6 xl:grid-cols-2">{actor.roles.includes("OWNER") ? <PlatformSuspensionForm suspended={Boolean(platformControl.data?.suspended)} reason={platformControl.data?.suspension_reason ?? null}/> : null}<InviteUserForm/><EmailConfigurationTest configuration={emailConfiguration}/><FiscalRecipientsForm to={fiscalRecipients.data?.to_addresses ?? []} cc={fiscalRecipients.data?.cc_addresses ?? []}/><DocumentLogoForm customized={Boolean(documentLogo.data?.some(file => file.name === "document-logo.png"))}/><BmTemplateForm {...config}/></div>
   </div>;
 }

@@ -12,6 +12,7 @@ import { buildPlatformAccessEmail } from "@/features/email/platform-access-email
 
 export type AdminState = { error?: string; success?: string; version?: number };
 const userSchema=z.object({userId:z.string().uuid(),name:z.string().trim().min(2).max(160),email:z.string().trim().email(),role:z.enum(APP_ROLES)});
+const recipientList = z.string().trim().max(4000).transform(value => [...new Set(value.split(/[,;\n]/).map(item => item.trim().toLowerCase()).filter(Boolean))]).refine(values => values.every(value => z.string().email().safeParse(value).success), "Informe somente e-mails válidos.");
 const canAdminister = (actor: UserContext | null): actor is UserContext => Boolean(actor?.roles.some((role) => role === "ADMIN" || role === "OWNER"));
 async function ownerTargetError(userId: string) {
   const result = await createAdminClient().from("user_roles").select("role").eq("user_id", userId);
@@ -49,6 +50,18 @@ export async function saveBmTemplate(_: AdminState, data: FormData): Promise<Adm
   if (result.error) return { error: result.error.code === "40001" ? "Outro administrador alterou o template. Atualize a página antes de salvar." : "Não foi possível salvar. Verifique se a migração de templates está aplicada." };
   revalidatePath("/administracao");
   return { success: "Template salvo. Será usado nas próximas prévias de e-mail; mensagens já enviadas não foram alteradas.", version: result.data };
+}
+
+export async function saveFiscalEmailRecipients(_: AdminState, data: FormData): Promise<AdminState> {
+  const actor = await getCurrentUser();
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
+  const parsed = z.object({ to: recipientList.refine(value => value.length > 0, "Informe ao menos um destinatário principal."), cc: recipientList }).safeParse({ to: data.get("to") ?? "", cc: data.get("cc") ?? "" });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Revise os e-mails fiscais." };
+  const result = await createAdminClient().from("fiscal_email_settings").upsert({ singleton: true, to_addresses: parsed.data.to, cc_addresses: parsed.data.cc, updated_by: actor.id, updated_at: new Date().toISOString() }, { onConflict: "singleton" });
+  if (result.error) return { error: "Não foi possível salvar os destinatários fiscais. Confirme se a migração de configuração está aplicada." };
+  await createAdminClient().from("audit_logs").insert({ user_id: actor.id, action: "FISCAL_EMAIL_RECIPIENTS_UPDATED", entity_type: "fiscal_email_settings", metadata: { to: parsed.data.to, cc: parsed.data.cc } });
+  revalidatePath("/administracao"); revalidatePath("/fiscal");
+  return { success: "Destinatários fiscais salvos. Eles preencherão automaticamente o próximo faturamento consolidado." };
 }
 
 export async function invitePlatformUser(_: AdminState, data: FormData): Promise<AdminState> {

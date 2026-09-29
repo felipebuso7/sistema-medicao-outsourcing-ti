@@ -1,5 +1,5 @@
 import { approveAdjustment } from "./actions";
-import { AdjustmentForm, type AdjustmentAsset } from "@/components/adjustments/adjustment-form";
+import { AdjustmentForm } from "@/components/adjustments/adjustment-form";
 import { AdjustmentRowActions } from "@/components/adjustments/adjustment-row-actions";
 import { formatBrl } from "@/features/pricing/domain/pricing";
 import { hasSupabaseEnvironment } from "@/lib/env";

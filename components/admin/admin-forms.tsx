@@ -1,7 +1,7 @@
 "use client";
 import { useActionState, useState } from "react";
 import { Pencil, ShieldAlert, Trash2, UserRoundCheck, UserRoundX } from "lucide-react";
-import { deletePlatformUser, invitePlatformUser, reviewAccessRequest, saveBmTemplate, sendEmailConfigurationTest, sendUserPasswordReset, setPlatformSuspension, togglePlatformUser, updatePlatformUser, uploadDocumentLogo, type AdminState } from "@/app/(protected)/administracao/actions";
+import { deletePlatformUser, invitePlatformUser, reviewAccessRequest, saveBmTemplate, saveFiscalEmailRecipients, sendEmailConfigurationTest, sendUserPasswordReset, setPlatformSuspension, togglePlatformUser, updatePlatformUser, uploadDocumentLogo, type AdminState } from "@/app/(protected)/administracao/actions";
 import { renderEmailTemplate, type EmailTemplate } from "@/features/email/template";
 import { APP_ROLES, roleLabel } from "@/types/auth";
 import type { EmailConfiguration } from "@/features/email/email-provider";
@@ -37,6 +37,10 @@ export function EmailConfigurationTest({ configuration }: { configuration: Email
   const { ready, provider, mode, missing } = configuration;
   const requirement = mode === "resend" ? "RESEND_API_KEY, RESEND_FROM e ADMIN_NOTIFICATION_EMAIL" : "SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM e ADMIN_NOTIFICATION_EMAIL";
   return <form action={action} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="text-lg font-bold">Envio real dos BMs</h2><p className="text-sm text-slate-600">As credenciais ficam somente nas variáveis criptografadas da Vercel; elas não são digitadas nem exibidas dentro do sistema.</p><p className={`rounded-lg p-3 text-sm ${ready ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{ready ? `${provider} configurado. Execute o teste antes do primeiro fechamento.` : mode === "dry-run" ? "Modo atual: simulação. Para ativar o envio real, defina EMAIL_MODE como smtp ou resend e publique novamente." : `Faltam: ${missing.join(", ")}.`}</p>{!ready ? <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><strong>Configuração exigida:</strong> {requirement}. Depois de salvar na Vercel, faça um novo deploy e volte aqui para testar. O botão só é habilitado quando o ambiente está pronto para um envio real.</div> : null}<button className={button} disabled={pending || !ready}>{pending ? "Testando..." : "Enviar e-mail de teste"}</button><Feedback state={state}/></form>;
+}
+export function FiscalRecipientsForm({ to, cc }: { to: string[]; cc: string[] }) {
+  const [state, action, pending] = useActionState(saveFiscalEmailRecipients, {} as AdminState);
+  return <form action={action} className="space-y-3 rounded-xl border bg-white p-5"><h2 className="text-lg font-bold">Destinatários do faturamento fiscal</h2><p className="text-sm text-slate-600">Estes e-mails preenchem automaticamente o envio consolidado mensal. Separe vários endereços por vírgula.</p><label className="block text-sm">Para<input name="to" defaultValue={to.join(", ")} required className={field} placeholder="fiscal@empresa.com.br"/></label><label className="block text-sm">Cc (opcional)<input name="cc" defaultValue={cc.join(", ")} className={field} placeholder="gestor@empresa.com.br"/></label><button className={button} disabled={pending}>{pending ? "Salvando..." : "Salvar destinatários fiscais"}</button><Feedback state={state}/></form>;
 }
 export function DocumentLogoForm({ customized }: { customized: boolean }) {
   const [state, action, pending] = useActionState(uploadDocumentLogo, {} as AdminState);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Download, FileSpreadsheet, Mail } from "lucide-react";
+import { Download, Mail } from "lucide-react";
 import Link from "next/link";
 import { closeFiscalPeriod, createFiscalBatch, generateFiscalDocument } from "./actions";
 import { buildFiscalEmail } from "@/features/email/fiscal-email";
@@ -12,6 +12,7 @@ import { getEmailConfiguration } from "@/features/email/email-provider";
 import { buildFiscalPreviewSnapshot, fiscalPreviewHash, type FiscalPreviewAsset as FrozenFiscalPreviewAsset, type FiscalPreviewBilling } from "@/features/fiscal/fiscal-preview";
 import { FiscalPreviewButton } from "@/components/fiscal/fiscal-preview-button";
 import { extractCostCenter, extractItem, extractModel, extractPatrimony } from "@/lib/google/asset-field-format";
+import { BulkRevertFiscalForm } from "@/components/fiscal/bulk-revert-fiscal-form";
 
 type FiscalRow = { id: string; billing_number: string; final_amount: string | number; companies: unknown; billing_units: unknown; billing_items: Array<{ count: number }> };
 type Batch = { id: string; batch_number: string; status: string; billing_count: number; asset_count: number; final_amount: string | number; snapshot_hash: string; created_at: string };
@@ -27,11 +28,12 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
   const query = await searchParams;
   const competence = query.competence ?? currentCompetence();
   const [referenceYear, referenceMonth] = competence.split("-").map(Number);
-  let rows: FiscalRow[] = [], previewRows: PreviewRow[] = [], previewAssets: PreviewAsset[] = [], statusRows: BillingStatusRow[] = [], preview: Preview | null = null, periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, pdfDocument: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = [];
+  let rows: FiscalRow[] = [], previewRows: PreviewRow[] = [], previewAssets: PreviewAsset[] = [], statusRows: BillingStatusRow[] = [], preview: Preview | null = null, periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, pdfDocument: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = []; let fiscalTo: string[] = [], fiscalCc: string[] = [];
 
   if (hasSupabaseEnvironment()) {
     const client = await createClient();
-    const { data: period } = await client.from("billing_periods").select("id,status").eq("reference_year", referenceYear).eq("reference_month", referenceMonth).maybeSingle();
+    const [{ data: period }, { data: recipients }] = await Promise.all([client.from("billing_periods").select("id,status").eq("reference_year", referenceYear).eq("reference_month", referenceMonth).maybeSingle(), client.from("fiscal_email_settings").select("to_addresses,cc_addresses").eq("singleton", true).maybeSingle()]);
+    fiscalTo = recipients?.to_addresses ?? []; fiscalCc = recipients?.cc_addresses ?? [];
     if (period) {
       periodId = period.id; periodStatus = period.status;
       const [bulletins, allBillings, batches, previews] = await Promise.all([
@@ -96,7 +98,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
     {batch?.status === "READY" && document && pdfDocument && email ? <section className="rounded-xl border bg-white p-5">
       <header className="mb-4 flex items-center gap-2"><Mail className="h-5 w-5 text-[#ef762f]"/><div><h3 className="font-bold">Enviar boletim ao fiscal</h3><p className="text-xs text-slate-500">O PDF consolidado será anexado e o link da planilha Google, em modo somente leitura, seguirá no corpo do e-mail.</p></div></header>
       {!emailConfiguration.ready ? <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Modo de simulação ativo:</strong> o envio será registrado, mas nenhum e-mail real sairá até um provedor ser configurado e testado.</p> : <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"><strong>Envio real ativo:</strong> {emailConfiguration.provider}. Confira os destinatários antes de continuar.</p>}
-      <FiscalEmailForm batchId={batch.id} idempotencyKey={randomUUID()} subject={email.subject} body={email.body}/>
+      <FiscalEmailForm batchId={batch.id} idempotencyKey={randomUUID()} subject={email.subject} body={email.body} to={fiscalTo.join(", ")} cc={fiscalCc.join(", ")}/>
     </section> : null}
 
     {batch?.status === "SENT" && !closure ? <section className="rounded-xl border border-blue-200 bg-blue-50 p-5">
@@ -108,7 +110,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
 
     {emailLogs.length ? <section className="rounded-xl border bg-white p-5"><h3 className="mb-3 font-bold">Histórico de envio fiscal</h3><div className="space-y-2">{emailLogs.map((log) => <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 p-3 text-xs" key={log.id}><span><strong>{log.status}</strong> · {log.to_addresses.join(", ")} · {log.provider}{log.delivery_status ? <span className="ml-2 rounded bg-blue-100 px-2 py-1 font-bold text-blue-900">{deliveryLabel(log.delivery_status)}</span> : null}</span><span>{log.delivery_event_at || log.sent_at ? new Date(log.delivery_event_at ?? log.sent_at!).toLocaleString("pt-BR") : "Pendente"}</span></div>)}</div></section> : null}
 
-    <section className="overflow-hidden rounded-xl border bg-white"><header className="flex items-center justify-between border-b p-5"><span className="flex items-center gap-2 font-bold"><FileSpreadsheet className="h-5 w-5 text-emerald-700"/>Boletins de medição aprovados</span><a className="rounded-lg border px-3 py-2 text-xs font-bold" href={`/api/consolidated?competence=${competence}`}>Baixar CSV</a></header><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Boletim de medição", "Empresa", "Departamento", "Itens", "Total", "Ação"].map((label) => <th className="px-5 py-3" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((row) => { const company = (row.companies as Array<{ name: string }>)[0], unit = (row.billing_units as Array<{ name: string }>)[0]; return <tr className="border-t" key={row.id}><td className="px-5 py-3 font-bold">{row.billing_number}</td><td className="px-5 py-3">{company?.name}</td><td className="px-5 py-3">{unit?.name}</td><td className="px-5 py-3">{row.billing_items?.[0]?.count ?? 0}</td><td className="px-5 py-3 font-bold">{formatBrl(row.final_amount)}</td><td className="px-5 py-3"><Link className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-900" href={`/cobrancas/${row.id}`}>Reverter para correção</Link></td></tr>; })}{!rows.length ? <tr><td className="px-5 py-10 text-center text-slate-500" colSpan={6}>Nenhum boletim de medição aprovado nesta competência.</td></tr> : null}</tbody></table></section>
+    <BulkRevertFiscalForm rows={rows.map(row => { const company = (Array.isArray(row.companies) ? row.companies[0] : row.companies) as { name?: string } | null, unit = (Array.isArray(row.billing_units) ? row.billing_units[0] : row.billing_units) as { name?: string } | null; return { id: row.id, number: row.billing_number, company: company?.name ?? "—", unit: unit?.name ?? "—", items: row.billing_items?.[0]?.count ?? 0, total: formatBrl(row.final_amount) }; })}/>
   </div>;
 }
 
