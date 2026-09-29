@@ -25,14 +25,16 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const configured = hasSupabaseEnvironment() && hasMilldeskConfig();
   if (hasSupabaseEnvironment()) {
     const supabase = await createClient();
-    const latestResult = await supabase.from("inventory_imports").select("status,started_at,finished_at,received_count,inserted_count,updated_count,error_count").order("started_at", { ascending: false }).limit(1).maybeSingle();
-    if (!latestResult.error) latestImport = latestResult.data;
     let query = supabase.from("assets").select("id,enabled,hostname,description,manufacturer,model,employee_name,serial,patrimony,source_company_name,source_department_name,delivered_at,supplier,purchase_cost,purchased_at,last_seen_at,asset_types(display_name)", { count: "exact" });
     if (search) query = query.or(`hostname.ilike.%${search}%,serial.ilike.%${search}%,patrimony.ilike.%${search}%,employee_name.ilike.%${search}%,manufacturer.ilike.%${search}%,model.ilike.%${search}%`);
     if (status !== "all") query = query.eq("enabled", status === "enabled");
     if (pendingDelivery && pendingIds.length) query = query.in("id", pendingIds);
     if (pendingCommercialLink) query = query.or("company_id.is.null,billing_unit_id.is.null");
-    const result = await query.order(sort, { ascending }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
+    const [latestResult, result] = await Promise.all([
+      supabase.from("inventory_imports").select("status,started_at,finished_at,received_count,inserted_count,updated_count,error_count").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+      query.order(sort, { ascending }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
+    ]);
+    if (!latestResult.error) latestImport = latestResult.data;
     if (!result.error) { assets = result.data ?? []; count = result.count ?? 0; }
   }
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));

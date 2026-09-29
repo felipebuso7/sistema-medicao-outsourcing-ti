@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { hasSupabaseEnvironment } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import type { AppRole, UserContext } from "@/types/auth";
 
-export async function getCurrentUser(): Promise<UserContext | null> {
+export const getCurrentUser = cache(async function getCurrentUser(): Promise<UserContext | null> {
   if (!hasSupabaseEnvironment()) return null;
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
@@ -33,4 +34,4 @@ export async function getCurrentUser(): Promise<UserContext | null> {
     fullName: profile?.full_name ?? (typeof data.claims.email === "string" ? data.claims.email : "Usuário"),
     roles,
   };
-}
+});

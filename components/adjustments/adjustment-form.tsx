@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { LoaderCircle, Search } from "lucide-react";
 import { createAdjustment, type AdjustmentState } from "@/app/(protected)/ajustes/actions";
 
@@ -20,14 +20,28 @@ export type AdjustmentTarget = { id: string; companyId: string; companyName: str
 const initial: AdjustmentState = {};
 const field = "rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-[#ef762f]";
 
-export function AdjustmentForm({ assets, targets }: { assets: AdjustmentAsset[]; targets: AdjustmentTarget[] }) {
+export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
   const [state, action, pending] = useActionState(createAdjustment, initial);
   const [serial, setSerial] = useState("");
+  const [selected, setSelected] = useState<AdjustmentAsset | null>(null);
+  const [matches, setMatches] = useState<AdjustmentAsset[]>([]);
+  const [searching, setSearching] = useState(false);
   const [targetSelection, setTargetSelection] = useState<{ assetId: string; billingUnitId: string } | null>(null);
-  const selected = useMemo(() => {
+  useEffect(() => {
     const query = serial.trim();
-    return assets.find((asset) => asset.serial.localeCompare(query, undefined, { sensitivity: "accent" }) === 0 || asset.hostname?.localeCompare(query, undefined, { sensitivity: "accent" }) === 0) ?? null;
-  }, [assets, serial]);
+    if (query.length < 2 || (selected && (selected.serial === query || selected.hostname === query))) { setMatches([]); setSearching(false); return; }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const response = await fetch(`/api/adjustments/assets?q=${encodeURIComponent(query)}`, { cache: "no-store" });
+        const payload = await response.json();
+        if (!cancelled) setMatches(Array.isArray(payload.assets) ? payload.assets : []);
+      } catch { if (!cancelled) setMatches([]); }
+      finally { if (!cancelled) setSearching(false); }
+    }, 180);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [serial, selected]);
   const defaultTargetId = selected ? targets.find((target) => target.companyName === selected.companyName && target.billingUnitName === selected.billingUnitName)?.id ?? "" : "";
   const targetBillingUnitId = targetSelection?.assetId === selected?.id ? targetSelection?.billingUnitId ?? "" : defaultTargetId;
   const selectedTarget = targets.find((target) => target.id === targetBillingUnitId) ?? null;
@@ -36,8 +50,7 @@ export function AdjustmentForm({ assets, targets }: { assets: AdjustmentAsset[];
   return <form action={action} className="space-y-5 rounded-xl border border-slate-200 bg-white p-5">
     <div className="grid gap-4 md:grid-cols-3">
       <label className="grid gap-1 text-xs font-bold text-slate-600">Data do ajuste<input className={field} name="adjustmentDate" type="date" defaultValue={today} required/></label>
-      <label className="grid gap-1 text-xs font-bold text-slate-600 md:col-span-2">Número de série ou hostname do ativo<div className="flex items-center rounded-lg border border-slate-200 px-3 focus-within:border-[#ef762f]"><Search className="h-4 w-4 text-slate-400"/><input className="w-full px-2 py-2.5 text-sm outline-none" list="adjustment-assets" value={serial} onChange={(event) => setSerial(event.target.value)} placeholder="Digite ou selecione o serial ou hostname" autoComplete="off" required/></div></label>
-      <datalist id="adjustment-assets">{assets.flatMap((asset) => [<option key={`${asset.id}:serial`} value={asset.serial}>{asset.hostname ?? asset.assetTypeName} · {asset.companyName} · {asset.billingUnitName}</option>, ...(asset.hostname ? [<option key={`${asset.id}:hostname`} value={asset.hostname}>{asset.serial} · {asset.companyName} · {asset.billingUnitName}</option>] : [])])}</datalist>
+      <label className="relative grid gap-1 text-xs font-bold text-slate-600 md:col-span-2">Número de série ou hostname do ativo<div className="flex items-center rounded-lg border border-slate-200 px-3 focus-within:border-[#ef762f]"><Search className="h-4 w-4 text-slate-400"/><input className="w-full px-2 py-2.5 text-sm outline-none" value={serial} onChange={(event) => { setSerial(event.target.value); if (selected && event.target.value !== selected.serial && event.target.value !== selected.hostname) setSelected(null); }} placeholder="Digite ao menos 2 caracteres para buscar" autoComplete="off" required/></div>{searching ? <span className="absolute right-3 top-9 text-[10px] text-slate-400">Buscando...</span> : null}{matches.length ? <div className="absolute z-20 top-[calc(100%-2px)] max-h-64 w-full overflow-y-auto rounded-b-lg border border-slate-200 bg-white py-1 shadow-lg">{matches.map((asset) => <button type="button" key={asset.id} onClick={() => { setSelected(asset); setSerial(asset.serial); setMatches([]); }} className="block w-full px-3 py-2 text-left text-xs hover:bg-slate-50"><strong className="block text-[#0c2c3d]">{asset.serial} · {asset.hostname ?? "Sem hostname"}</strong><span className="text-slate-500">{asset.companyName} · {asset.billingUnitName}</span></button>)}</div> : null}</label>
       <input type="hidden" name="assetId" value={selected?.id ?? ""}/>
     </div>
 
