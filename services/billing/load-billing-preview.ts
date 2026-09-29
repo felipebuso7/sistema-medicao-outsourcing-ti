@@ -37,6 +37,16 @@ export async function loadBillingPreview(client: SupabaseClient, competence: str
   const rules = selectPeriodPricing((rulesResult.data ?? []).map(row => ({ id: row.id, assetTypeId: row.asset_type_id, billingEnabled: row.billing_enabled, monthlyPriceCents: row.monthly_price ? decimalToCents(row.monthly_price) : 0, effectiveFrom: row.effective_from, effectiveTo: row.effective_to })), period.data.start_date, period.data.end_date);
   const approved = (adjustmentsResult.data ?? []).map(row => ({ id: row.id, type: row.type, reason: row.reason, amountCents: decimalToCents(row.amount), quantity: row.quantity, description: row.description, scope: row.scope, assetId: row.asset_id, companyId: row.company_id, billingUnitId: row.billing_unit_id })) as PreviewAdjustment[];
   const retainedIds = new Set(retainedAdjustments.map(item => item.id));
-  const adjustments = [...retainedAdjustments, ...approved.filter(item => !retainedIds.has(item.id))];
+  const assetDestination = new Map(assets.map(asset => [asset.id, `${asset.companyId}:${asset.billingUnitId}`]));
+  const adjustments = [...retainedAdjustments, ...approved.filter(item => !retainedIds.has(item.id))].map(adjustment => {
+    // The selected company/unit is the financial destination. If the asset was
+    // moved in Milldesk, the adjustment becomes a department-level entry in the
+    // selected destination instead of following the asset's current location.
+    const currentDestination = adjustment.assetId ? assetDestination.get(adjustment.assetId) : undefined;
+    const selectedDestination = `${adjustment.companyId}:${adjustment.billingUnitId}`;
+    return adjustment.scope === "ASSET" && currentDestination !== selectedDestination
+      ? { ...adjustment, scope: "BILLING_UNIT" as const }
+      : adjustment;
+  });
   return { periodId: period.data.id, periodStatus: period.data.status, preview: buildBillingPreview({ period: { startDate: period.data.start_date, endDate: period.data.end_date }, assets, rules, adjustments }), rules, adjustments, contacts: contactsResult.data ?? [] };
 }
