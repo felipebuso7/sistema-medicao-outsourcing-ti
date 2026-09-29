@@ -30,6 +30,16 @@ describe("prévia mensal por departamento", () => {
   it("não mede entrega posterior à competência", () => {
     expect(buildBillingPreview({ ...input, assets: [{ ...asset, deliveredAt: "2026-09-01" }] })).toMatchObject({ charged: 0, issues: [], groups: [] });
   });
+  it("lança ajuste de ativo no departamento financeiro selecionado, mesmo após a movimentação do ativo", () => {
+    const result = buildBillingPreview({ ...input, assets: [
+      { ...asset, id: "moved", companyId: "new-company", companyName: "Gintegral", billingUnitId: "sesmt", billingUnitName: "SESMT" },
+      { ...asset, id: "geo-asset", companyId: "old-company", companyName: "Zigurate", billingUnitId: "geo", billingUnitName: "Geotecnia" },
+    ], adjustments: [{ id: "credit", type: "CREDIT", reason: "Cobrança anterior", description: "Estorno", amountCents: 17900, quantity: 1, scope: "ASSET", assetId: "moved", companyId: "old-company", billingUnitId: "geo" }] });
+    const geotecnia = result.groups.find(group => group.billingUnitId === "geo");
+    const sesmt = result.groups.find(group => group.billingUnitId === "sesmt");
+    expect(geotecnia?.adjustmentsCents).toBe(-17900);
+    expect(sesmt?.adjustmentsCents).toBe(0);
+  });
   it("não cobra duas vezes o ativo legado quando a versão com ID externo existe", () => {
     const result = buildBillingPreview({ ...input, assets: [
       { ...asset, id: "legacy", externalAssetId: null },

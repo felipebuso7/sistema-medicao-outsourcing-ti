@@ -9,6 +9,7 @@ export function adjustmentPayload(a: PreviewAdjustment): AdjustmentPayload {
 
 export function buildGroupPayload(input:{group:BillingPreview["groups"][number];rules:Map<string,PreviewRule>;adjustments:PreviewAdjustment[];contacts:Contact[]}) {
   const {group,rules,adjustments,contacts}=input;
+  const assetIds=new Set(group.items.map(item=>item.asset.id));
   const items=group.items.map(({asset,charge})=>({
     assetId:asset.id,pricingRuleId:rules.get(asset.assetTypeId)?.id,externalAssetId:asset.externalAssetId,
     hostname:asset.hostname,serial:asset.serial,employee:asset.employeeName,assetType:asset.assetTypeName,
@@ -18,9 +19,9 @@ export function buildGroupPayload(input:{group:BillingPreview["groups"][number];
     adjustmentAmount:charge.adjustmentsTotalCents,finalAmount:charge.finalAmountCents,debitsAmount:charge.debitsAmountCents,
     creditsAmount:charge.creditsAmountCents,discountAmount:charge.discountAmountCents,roundingDelta:0,
     calculationDetails:{reason:charge.calculationReason,version:charge.calculationVersion,cappedCreditCents:charge.cappedCreditCents},
-    adjustments:adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id).map(adjustmentPayload),
+    adjustments:adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id&&a.companyId===group.companyId&&a.billingUnitId===group.billingUnitId).map(adjustmentPayload),
   }));
-  const groupAdjustments=adjustments.filter(a=>a.scope!=="ASSET"&&a.companyId===group.companyId&&a.billingUnitId===group.billingUnitId).map(adjustmentPayload);
+  const groupAdjustments=adjustments.filter(a=>a.companyId===group.companyId&&a.billingUnitId===group.billingUnitId&&(a.scope!=="ASSET"||!assetIds.has(a.assetId??""))).map(adjustmentPayload);
   const recipients=contacts.filter(c=>c.billing_unit_id===group.billingUnitId).map(c=>({sourceContactId:c.id,type:c.type,name:c.name,email:c.email}));
   return {items,groupAdjustments,recipients};
 }

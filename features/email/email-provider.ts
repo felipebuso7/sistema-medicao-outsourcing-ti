@@ -33,7 +33,7 @@ export function ensureServiciaEmailSignature(text: string) {
 export function renderServiciaEmailHtml(text: string) {
   const signed = ensureServiciaEmailSignature(text);
   const escaped = signed.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const message = escaped.replace(/\n*Atenciosamente,\s*\nGestão de Outsourcing \| Servicia\s*$/i, "");
+  const message = escaped.replace(/\n*Atenciosamente,\s*\nGestão de Outsourcing \| Servicia\s*$/i, "").replace(/^(Empresa:|Obra \/ Depto:|Período da medição:|Valor total medido:|Total de ativos:|Ajustes, créditos e descontos:|Link da planilha:)/gm, "<strong>$1</strong>");
   const baseUrl = (process.env.APP_URL ?? "https://oneflow.tec.br").replace(/\/$/, "");
   return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0c2c3d;font-size:14px;line-height:1.55"><div style="white-space:pre-wrap">${message.trimEnd()}</div><div style="margin-top:28px;padding-top:14px;border-top:3px solid #ef762f;width:400px;max-width:100%"><img src="${baseUrl}/images/servicia-facilities-logo.png" alt="Servicia Facilities Services" width="220" style="display:block;width:220px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none"/><div style="margin-top:8px;font-size:11px;font-weight:700;letter-spacing:.4px;color:#0c2c3d">${SERVICIA_EMAIL_SIGNATURE}</div></div></div>`;
 }

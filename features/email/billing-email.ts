@@ -9,7 +9,7 @@ export function buildBillingEmail(input:{companyName:string;unitName:string;mont
     const credit = ["CREDIT", "DISCOUNT"].includes(adjustment.type);
     return `• ${adjustmentLabel(adjustment.type)} — ${adjustment.reason}: ${credit ? "-" : "+"}${formatBrl(Math.abs(adjustment.totalAmount))}`;
   });
-  const values={ empresa:input.companyName, departamento: input.unitName, competencia: reference, periodo_medicao:period, quantidade_ativos:String(input.assetCount), total: formatBrl(input.finalAmount), ajustes: adjustmentLines.length ? `Ajustes aplicados:\n${adjustmentLines.join("\n")}` : adjustments > 0 ? `Ajustes, créditos e descontos: ${formatBrl(adjustments)}` : "Não há ajustes para o período." };
+  const values={ empresa:input.companyName, departamento: input.unitName, competencia: reference, periodo_medicao:period, quantidade_ativos:String(input.assetCount), total: formatBrl(input.finalAmount), ajustes: adjustmentLines.length ? `Ajustes, créditos e descontos:\n${adjustmentLines.join("\n")}` : adjustments > 0 ? `Ajustes, créditos e descontos: ${formatBrl(adjustments)}` : "Não há ajustes para o período." };
   const rendered=renderEmailTemplate(template, values);
   // Templates antigos continuam válidos, mas recebem o bloco operacional obrigatório.
   if(rendered.body.includes("Empresa:"))return rendered;

@@ -35,7 +35,10 @@ export function buildBillingPreview(input:{period:BillingPeriod;assets:PreviewAs
   if(rule.pricingIssue){issues.push({code:"INVALID_PRICE_PERIOD",message:rule.pricingIssue,assetId:asset.id,blocking:true});continue}
   if(!rule.billingEnabled)continue;
   const billableAsset: PreviewAsset={...asset,deliveredAt:normalizeBillingDeliveryDate(asset.deliveredAt)};
-  const adjustments=input.adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id);
+  // An asset can move after a billing error. In that case an asset-level
+  // adjustment belongs to the financial destination selected by the user,
+  // not to the asset's current department.
+  const adjustments=input.adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id&&a.companyId===asset.companyId&&a.billingUnitId===asset.billingUnitId);
   try{
    const charge=calculateAssetCharge({asset:{id:billableAsset.id,enabled:billableAsset.enabled,deliveredAt:billableAsset.deliveredAt!},period:input.period,pricingRule:{id:rule.id,billingEnabled:rule.billingEnabled,monthlyPriceCents:rule.monthlyPriceCents},adjustments});
    if(!charge)continue;
@@ -44,6 +47,7 @@ export function buildBillingPreview(input:{period:BillingPeriod;assets:PreviewAs
    group.baseCents+=charge.proportionalBaseAmountCents;group.adjustmentsCents+=charge.adjustmentsTotalCents;group.totalCents+=charge.finalAmountCents;group.items.push({asset:billableAsset,charge});charged+=1;
   }catch(error){issues.push({code:"CALCULATION_ERROR",message:error instanceof Error?error.message:"Erro de cálculo.",assetId:asset.id,blocking:true})}
  }
- for(const adjustment of input.adjustments.filter(a=>a.scope!=="ASSET")){const key=`${adjustment.companyId}:${adjustment.billingUnitId}`;const group=groups.get(key);if(!group){issues.push({code:"ORPHAN_ADJUSTMENT",message:"Ajuste sem cobrança correspondente.",blocking:true});continue}const effect=adjustmentEffect(adjustment.type as AdjustmentType,adjustment.amountCents,adjustment.quantity);group.adjustmentsCents+=effect;group.totalCents=Math.max(0,group.totalCents+effect)}
+ const assetById=new Map(assets.map(asset=>[asset.id,asset]));
+ for(const adjustment of input.adjustments.filter(a=>a.scope!=="ASSET"||assetById.get(a.assetId ?? "")?.companyId!==a.companyId||assetById.get(a.assetId ?? "")?.billingUnitId!==a.billingUnitId)){const key=`${adjustment.companyId}:${adjustment.billingUnitId}`;const group=groups.get(key);if(!group){issues.push({code:"ORPHAN_ADJUSTMENT",message:"Ajuste sem cobrança correspondente no destino financeiro selecionado.",blocking:true});continue}const effect=adjustmentEffect(adjustment.type as AdjustmentType,adjustment.amountCents,adjustment.quantity);group.adjustmentsCents+=effect;group.totalCents=Math.max(0,group.totalCents+effect)}
  return{analyzed:assets.length,charged,issues,groups:[...groups.values()]};
 }
