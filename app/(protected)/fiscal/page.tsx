@@ -32,7 +32,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
 
   if (hasSupabaseEnvironment()) {
     const client = await createClient();
-    const [{ data: period }, { data: recipients }] = await Promise.all([client.from("billing_periods").select("id,status").eq("reference_year", referenceYear).eq("reference_month", referenceMonth).maybeSingle(), client.from("fiscal_email_settings").select("to_addresses,cc_addresses").eq("singleton", true).maybeSingle()]);
+    const [{ data: period }, { data: recipients }] = await Promise.all([client.from("billing_periods").select("id,status").is("company_id", null).eq("reference_year", referenceYear).eq("reference_month", referenceMonth).maybeSingle(), client.from("fiscal_email_settings").select("to_addresses,cc_addresses").eq("singleton", true).maybeSingle()]);
     fiscalTo = recipients?.to_addresses ?? []; fiscalCc = recipients?.cc_addresses ?? [];
     if (period) {
       periodId = period.id; periodStatus = period.status;

@@ -40,7 +40,7 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
     client.from("billings")
       .select("id,billing_number,version,status,base_amount,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(reference_year,reference_month)")
       .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100),
-    client.from("billing_periods").select("id,reference_year,reference_month,status").neq("status","CANCELLED")
+    client.from("billing_periods").select("id,reference_year,reference_month,status").is("company_id", null).neq("status","CANCELLED")
       .order("reference_year", { ascending: false }).order("reference_month", { ascending: false }).limit(12),
     client.from("billing_display_exclusions").select("billing_id"),
   ]);

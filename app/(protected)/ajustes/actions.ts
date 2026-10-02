@@ -34,7 +34,7 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
   // move to a later competence, otherwise the financial effect becomes hard to audit.
   const competence = nextCompetence(competenceFromIsoDate(data.adjustmentDate));
   const [year, month] = competence.split("-").map(Number);
-  const existingPeriod = await supabase.from("billing_periods").select("id,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
+  const existingPeriod = await supabase.from("billing_periods").select("id,status").is("company_id", null).eq("reference_year", year).eq("reference_month", month).maybeSingle();
   if (existingPeriod.error) return { error: "Não foi possível verificar a competência do ajuste." };
   let targetPeriod: { id: string; status: string } | null = existingPeriod.data;
   if (targetPeriod) {

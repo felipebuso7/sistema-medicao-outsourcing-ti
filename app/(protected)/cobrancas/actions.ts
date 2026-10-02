@@ -19,7 +19,7 @@ export async function prepareBillingPeriod(formData:FormData){
  const user=await getCurrentUser();if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING"))return;
  const competence=String(formData.get("competence")??"");if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence))return;
  const[y,m]=competence.split("-").map(Number);const start=`${competence}-01`;const end=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);const client=await createClient();const admin=createAdminClient();
- const existing=await admin.from("billing_periods").select("id,status").eq("reference_year",y).eq("reference_month",m).maybeSingle();
+ const existing=await admin.from("billing_periods").select("id,status").is("company_id",null).eq("reference_year",y).eq("reference_month",m).maybeSingle();
  if(existing.error)redirect(`/cobrancas/gerar?error=${encodeURIComponent("Não foi possível consultar a competência.")}`);
  if(existing.data?.status==="CLOSED")redirect(`/cobrancas/gerar?error=${encodeURIComponent("Esta competência já foi encerrada pelo Fiscal e não pode ser reaberta.")}`);
  if(existing.data?.status==="SENT")redirect(`/cobrancas/gerar?error=${encodeURIComponent("Esta competência possui envios em andamento. Continue pela central de fechamento.")}`);
@@ -39,7 +39,7 @@ export async function discardEmptyBillingPeriod(formData: FormData) {
  const user=await getCurrentUser(); if(!user||!user.roles.some(r=>r==="ADMIN"||r==="TI_BILLING")) throw new Error("Perfil sem permissão para excluir rascunhos.");
  const competence=String(formData.get("competence")??""); if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) throw new Error("Competência inválida.");
  const [reference_year,reference_month]=competence.split("-").map(Number); const admin=createAdminClient();
- const {data:period,error:periodError}=await admin.from("billing_periods").select("id,status").eq("reference_year",reference_year).eq("reference_month",reference_month).maybeSingle();
+ const {data:period,error:periodError}=await admin.from("billing_periods").select("id,status").is("company_id",null).eq("reference_year",reference_year).eq("reference_month",reference_month).maybeSingle();
  if(periodError||!period) throw new Error("Rascunho não encontrado.");
  if(period.status!=="OPEN") throw new Error("Somente fechamentos em rascunho podem ser excluídos.");
  const {count,error:countError}=await admin.from("billings").select("id",{count:"exact",head:true}).eq("billing_period_id",period.id);

@@ -20,7 +20,9 @@ async function loadAllAssets(client: SupabaseClient) {
 export async function loadBillingPreview(client: SupabaseClient, competence: string, retainedAdjustments: PreviewAdjustment[] = []) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) throw new Error("Competência inválida.");
   const [year, month] = competence.split("-").map(Number);
-  const period = await client.from("billing_periods").select("id,start_date,end_date,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
+  // The legacy screen remains deliberately global. Company-scoped periods use
+  // their id in the new flow and must never be selected by month alone here.
+  const period = await client.from("billing_periods").select("id,start_date,end_date,status").is("company_id", null).eq("reference_year", year).eq("reference_month", month).maybeSingle();
   if (period.error) throw period.error; if (!period.data) return null;
   const [assetRows, rulesResult, adjustmentsResult, contactsResult] = await Promise.all([
     loadAllAssets(client),

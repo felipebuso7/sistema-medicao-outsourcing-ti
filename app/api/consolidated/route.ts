@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   const competence = request.nextUrl.searchParams.get("competence") ?? currentCompetence();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) return NextResponse.json({ error: "Competência inválida." }, { status: 400 });
   const [year, month] = competence.split("-").map(Number);
-  const period = await client.from("billing_periods").select("id").eq("reference_year", year).eq("reference_month", month).maybeSingle();
+  const period = await client.from("billing_periods").select("id").is("company_id", null).eq("reference_year", year).eq("reference_month", month).maybeSingle();
   if (period.error) return NextResponse.json({ error: "Não foi possível consultar a competência." }, { status: 500 });
 
   const result = period.data ? await client
