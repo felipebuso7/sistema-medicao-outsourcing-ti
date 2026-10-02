@@ -24,4 +24,6 @@ O dia de envio pode ser configurado no próprio mês de encerramento ou no mês 
 
 ## Próxima etapa de ativação
 
-Após o encerramento fiscal atualmente em curso, a segunda entrega criará fechamentos individualizados por empresa. Ela deverá gravar o período exato no novo fechamento e preservar o motor global apenas para consulta de histórico. Nenhum período já iniciado será convertido.
+Após o encerramento fiscal atualmente em curso, a segunda entrega criará fechamentos individualizados por empresa. A migração `202610020048_company_billing_period_foundation.sql` preserva todas as competências antigas como períodos globais de legado (`company_id` vazio) e abre espaço para novos períodos por empresa. Nenhum período já iniciado será convertido.
+
+Antes da aplicação em produção, validar no Supabase que não existe fechamento global aberto. A migração não deve ser aplicada simultaneamente a uma alteração operacional de faturamento; primeiro aplica-se o schema aditivo, depois publica-se a interface e, por fim, habilitam-se empresas uma a uma.
