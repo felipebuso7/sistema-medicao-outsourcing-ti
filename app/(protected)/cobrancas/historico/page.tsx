@@ -36,30 +36,29 @@ const canDiscardBilling = (status: string) => ["CALCULATED", "READY", "SCHEDULED
 
 export default async function BillingHistoryPage({ searchParams }: { searchParams: Promise<{ competencia?: string; periodId?: string }> }) {
   const params = await searchParams;
-  const competence = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.competencia ?? "") ? params.competencia! : null;
+  const currentCompetence = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date());
+  const competence = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.competencia ?? "") ? params.competencia! : currentCompetence;
   const periodId = /^[0-9a-f-]{36}$/i.test(params.periodId ?? "") ? params.periodId! : null;
   const client = await createClient();
-  const [{ data, error }, { data: periodData }, {data: hiddenData}, {data: cycleData}] = await Promise.all([
-    client.from("billings")
-      .select("id,billing_number,version,status,base_amount,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(id,reference_year,reference_month)")
-      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100),
-    client.from("billing_periods").select("id,reference_year,reference_month,start_date,end_date,status,company_id,companies(name)").neq("status","CANCELLED")
-      .order("reference_year", { ascending: false }).order("reference_month", { ascending: false }).limit(12),
+  const [referenceYear, referenceMonth] = competence.split("-").map(Number);
+  let periodQuery = client.from("billing_periods").select("id,reference_year,reference_month,start_date,end_date,status,company_id,companies(name)").neq("status", "CANCELLED");
+  periodQuery = periodId ? periodQuery.eq("id", periodId) : periodQuery.eq("reference_year", referenceYear).eq("reference_month", referenceMonth);
+  const { data: periodData } = await periodQuery.order("start_date", { ascending: false });
+  const periodIds = (periodData ?? []).map(period => period.id);
+  const [{ data, error }, { data: hiddenData }, { data: cycleData }] = await Promise.all([
+    periodIds.length ? client.from("billings").select("id,billing_number,version,status,base_amount,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(id,reference_year,reference_month)").in("billing_period_id", periodIds).order("created_at", { ascending: false }).order("id", { ascending: false }) : Promise.resolve({ data: [], error: null }),
     client.from("billing_display_exclusions").select("billing_id"),
     client.from("company_billing_cycles").select("company_id,cycle_start_day,scheduled_send_day,scheduled_send_month_offset,contestation_hours").eq("enabled", true),
   ]);
   const hidden=new Set((hiddenData??[]).map(row=>row.billing_id));const allBillings = ((data ?? []) as unknown as Billing[]).filter(billing=>!hidden.has(billing.id));
-  const billings = periodId ? allBillings.filter((billing) => related(billing.billing_periods)?.id === periodId) : competence ? allBillings.filter((billing) => {
-    const period = related(billing.billing_periods);
-    return `${period?.reference_year}-${String(period?.reference_month).padStart(2, "0")}` === competence;
-  }) : allBillings;
+  const billings = periodId ? allBillings.filter((billing) => related(billing.billing_periods)?.id === periodId) : allBillings;
   const periods = (periodData ?? []) as Period[];
   const statusCount = (status: string) => billings.filter((billing) => billing.status === status).length;
   const pendingCount = statusCount("CALCULATED") + statusCount("READY");
   const awaitingCount = statusCount("SENT");
   const correctionCount = statusCount("CONTESTED");
   const fiscalCount = statusCount("APPROVED");
-  const selectedPeriod = periodId ? periods.find(period => period.id === periodId) ?? null : competence ? periods.find(period => !period.company_id && `${period.reference_year}-${String(period.reference_month).padStart(2, "0")}` === competence) ?? null : null;
+  const selectedPeriod = periodId ? periods.find(period => period.id === periodId) ?? null : periods.find(period => !period.company_id) ?? null;
   const selectedCycle = selectedPeriod?.company_id ? (cycleData ?? []).find(cycle => cycle.company_id === selectedPeriod.company_id) ?? null : null;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const tomorrow = new Date(`${today}T00:00:00Z`); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
@@ -70,8 +69,8 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div><p className="text-xs font-bold uppercase tracking-widest text-[#ef762f]">Boletim de medição</p>
         <h2 className="mt-2 text-2xl font-bold">{selectedPeriod ? `Central do fechamento · ${String(selectedPeriod.reference_month).padStart(2,"0")}/${selectedPeriod.reference_year}${selectedPeriod.company_id ? ` · ${related(selectedPeriod.companies)?.name ?? "Empresa"}` : ""}` : "Boletins de medição"}</h2>
-        <p className="mt-1 text-sm text-slate-500">{selectedPeriod ? "Acompanhe e execute a próxima ação de cada departamento." : "Últimos 100 boletins, com suas versões por competência, empresa e departamento."}</p></div>
-      <Link href="/cobrancas/gerar" className="rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-sm font-bold text-white">Iniciar novo fechamento</Link>
+        <p className="mt-1 text-sm text-slate-500">{selectedPeriod ? "Acompanhe e execute a próxima ação de cada departamento." : "Boletins da competência selecionada, com empresa e departamento."}</p></div>
+      <div className="flex flex-wrap items-end gap-2"><form className="flex items-end gap-2 rounded-lg border bg-white p-2"><label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Competência<input name="competencia" type="month" defaultValue={competence} className="mt-1 block rounded border px-2 py-1.5 text-sm font-medium text-slate-800"/></label><button className="rounded bg-[#ef762f] px-3 py-2 text-xs font-bold text-white">Filtrar</button></form><Link href="/cobrancas/gerar" className="rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-sm font-bold text-white">Iniciar novo fechamento</Link></div>
     </header>
     {selectedPeriod && pendingCount ? <section className="flex flex-wrap items-end justify-end gap-3 rounded-xl border bg-white p-4"><div className="mr-auto"><strong className="text-sm text-[#0c2c3d]">Envio dos BMs pendentes</strong><p className="mt-1 text-xs text-slate-500">O envio imediato é manual. Para empresas com agenda individual, você também pode deixar todos os BMs programados para 09h (Brasília).</p></div><SendAllBillingsButton competence={competence ?? undefined} periodId={selectedPeriod.company_id ? selectedPeriod.id : undefined} count={pendingCount}/>{selectedPeriod.company_id && selectedCycle ? <ScheduleAllBillingsForm periodId={selectedPeriod.id} count={pendingCount} suggestedDate={suggestedScheduleDate}/> : null}</section> : null}
     <section className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
