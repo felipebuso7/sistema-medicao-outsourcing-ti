@@ -6,10 +6,12 @@ import { normalizeBillingDeliveryDate } from "@/features/billing/domain/delivery
 
 const assetSelect = "id,external_asset_id,enabled,hostname,serial,employee_name,delivered_at,company_id,billing_unit_id,asset_type_id,manufacturer,model,patrimony,companies(name,billing_enabled,active),billing_units(name,billing_enabled,active),asset_types(display_name)";
 
-async function loadAllAssets(client: SupabaseClient) {
+async function loadAllAssets(client: SupabaseClient, companyId?: string | null) {
   const rows: Array<Record<string, unknown>> = [];
   for (let from = 0; ; from += 1000) {
-    const result = await client.from("assets").select(assetSelect).order("id").range(from, from + 999);
+    let query = client.from("assets").select(assetSelect).order("id").range(from, from + 999);
+    if (companyId) query = query.eq("company_id", companyId);
+    const result = await query;
     if (result.error) throw result.error;
     rows.push(...((result.data ?? []) as Array<Record<string, unknown>>));
     if ((result.data?.length ?? 0) < 1000) break;
@@ -17,13 +19,22 @@ async function loadAllAssets(client: SupabaseClient) {
   return rows;
 }
 
-export async function loadBillingPreview(client: SupabaseClient, competence: string, retainedAdjustments: PreviewAdjustment[] = []) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) throw new Error("Competência inválida.");
-  const [year, month] = competence.split("-").map(Number);
-  const period = await client.from("billing_periods").select("id,start_date,end_date,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
+export type BillingPreviewSelector = string | { periodId: string };
+
+export async function loadBillingPreview(client: SupabaseClient, selector: BillingPreviewSelector, retainedAdjustments: PreviewAdjustment[] = []) {
+  const legacy = typeof selector === "string";
+  if (legacy && !/^\d{4}-(0[1-9]|1[0-2])$/.test(selector)) throw new Error("Competência inválida.");
+  const [year, month] = legacy ? selector.split("-").map(Number) : [0, 0];
+  // A period is addressed either by the legacy calendar month or by its own
+  // immutable id. Mixing the two could leak assets across companies.
+  let periodQuery = client.from("billing_periods").select("id,start_date,end_date,status,company_id,reference_year,reference_month");
+  periodQuery = legacy
+    ? periodQuery.is("company_id", null).eq("reference_year", year).eq("reference_month", month)
+    : periodQuery.eq("id", selector.periodId);
+  const period = await periodQuery.maybeSingle();
   if (period.error) throw period.error; if (!period.data) return null;
   const [assetRows, rulesResult, adjustmentsResult, contactsResult] = await Promise.all([
-    loadAllAssets(client),
+    loadAllAssets(client, period.data.company_id),
     client.from("pricing_rules").select("id,asset_type_id,billing_enabled,monthly_price,effective_from,effective_to").lte("effective_from", period.data.end_date).or(`effective_to.is.null,effective_to.gte.${period.data.start_date}`),
     client.from("billing_adjustments").select("id,type,reason,amount,quantity,description,scope,asset_id,company_id,billing_unit_id").eq("billing_period_id", period.data.id).eq("status", "APPROVED"),
     client.from("billing_contacts").select("id,billing_unit_id,name,email,type").eq("active", true).eq("send_measurement", true),
@@ -48,5 +59,5 @@ export async function loadBillingPreview(client: SupabaseClient, competence: str
       ? { ...adjustment, scope: "BILLING_UNIT" as const }
       : adjustment;
   });
-  return { periodId: period.data.id, periodStatus: period.data.status, preview: buildBillingPreview({ period: { startDate: period.data.start_date, endDate: period.data.end_date }, assets, rules, adjustments }), rules, adjustments, contacts: contactsResult.data ?? [] };
+  return { periodId: period.data.id, periodStatus: period.data.status, companyId: period.data.company_id as string | null, referenceYear: period.data.reference_year, referenceMonth: period.data.reference_month, preview: buildBillingPreview({ period: { startDate: period.data.start_date, endDate: period.data.end_date }, assets, rules, adjustments }), rules, adjustments, contacts: contactsResult.data ?? [] };
 }

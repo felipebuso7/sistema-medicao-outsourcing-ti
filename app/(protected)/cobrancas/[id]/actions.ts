@@ -96,10 +96,17 @@ export async function sendAllBillingsForCompetence(_: BillingEmailActionState, f
   const user = await authorized();
   if (!user) return { error: "Perfil sem permissão para enviar boletins." };
   const competence = String(formData.get("competence") ?? "");
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) return { error: "Competência inválida." };
+  const periodId = z.string().uuid().safeParse(formData.get("periodId"));
+  if (!periodId.success && !/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) return { error: "Competência inválida." };
   if (!getEmailConfiguration().ready) return { error: "Configure o provedor de e-mail em Administração antes do envio em lote." };
   const [year, month] = competence.split("-").map(Number); const admin = createAdminClient();
-  const { data: billings, error } = await admin.from("billings").select("id,status,billing_number,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("is_active_version", true).in("status", ["CALCULATED", "READY"]).eq("billing_periods.reference_year", year).eq("billing_periods.reference_month", month).order("billing_number");
+  let targetPeriodId = periodId.success ? periodId.data : null;
+  if (!targetPeriodId) {
+    const legacyPeriod = await admin.from("billing_periods").select("id").is("company_id", null).eq("reference_year", year).eq("reference_month", month).maybeSingle();
+    if (legacyPeriod.error || !legacyPeriod.data) return { error: "Competência mensal não encontrada." };
+    targetPeriodId = legacyPeriod.data.id;
+  }
+  const { data: billings, error } = await admin.from("billings").select("id,status,billing_number,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("billing_period_id", targetPeriodId).eq("is_active_version", true).in("status", ["CALCULATED", "READY"]).order("billing_number");
   if (error) return { error: "Não foi possível consultar os BMs pendentes desta competência." };
   if (!billings?.length) return { error: "Não há BMs pendentes de emissão ou envio nesta competência." };
   let template; try { template = await loadBmTemplate(admin); } catch { return { error: "Não foi possível carregar o template de e-mail." }; }
@@ -122,6 +129,45 @@ export async function sendAllBillingsForCompetence(_: BillingEmailActionState, f
   revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas");
   if (!sent) return { error: `Nenhum BM foi enviado. ${failures.slice(0, 3).join(" ")}` };
   return { success: `${sent} BM(s) enviado(s)${generatedPdf ? `; ${generatedPdf} PDF(s) foram gerados automaticamente` : ""}.`, error: failures.length ? `${failures.length} BM(s) não foram enviados: ${failures.slice(0, 3).join(" ")}` : undefined };
+}
+
+export async function scheduleAllBillingsForPeriod(_: BillingEmailActionState, formData: FormData): Promise<BillingEmailActionState> {
+  const user = await authorized();
+  if (!user) return { error: "Perfil sem permissão para agendar boletins." };
+  const periodId = z.string().uuid().safeParse(formData.get("periodId"));
+  const scheduledDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse(formData.get("scheduledDate"));
+  if (!periodId.success || !scheduledDate.success) return { error: "Revise o período e a data programada." };
+  if (!getEmailConfiguration().ready) return { error: "Configure o provedor de e-mail em Administração antes de agendar envios." };
+  const scheduledAt = parseBrazilSchedule(scheduledDate.data);
+  if (Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now() + 60_000) return { error: "Escolha uma data futura. O envio automático ocorre às 09h (Brasília)." };
+  const admin = createAdminClient();
+  const period = await admin.from("billing_periods").select("id,company_id,status").eq("id", periodId.data).maybeSingle();
+  if (period.error || !period.data?.company_id || period.data.status !== "OPEN") return { error: "Somente períodos individuais abertos podem ter BMs agendados em lote." };
+  const result = await admin.from("billings").select("id,status,billing_number,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("billing_period_id", periodId.data).eq("is_active_version", true).in("status", ["CALCULATED", "READY"]).order("billing_number");
+  if (result.error) return { error: "Não foi possível consultar os BMs pendentes deste período." };
+  if (!result.data?.length) return { error: "Não há BMs pendentes de emissão ou envio neste período." };
+  let template; try { template = await loadBmTemplate(admin); } catch { return { error: "Não foi possível carregar o template de e-mail." }; }
+  const related = <T,>(value: T | T[] | null) => Array.isArray(value) ? value[0] ?? null : value;
+  const failures: string[] = []; let scheduled = 0; let generatedPdf = 0;
+  for (const billing of result.data) {
+    try {
+      if (billing.status === "CALCULATED") { const pdfForm = new FormData(); pdfForm.set("id", billing.id); await generateBillingPdf(pdfForm); generatedPdf += 1; }
+      const [recipientsResult, documentResult, itemsResult, adjustmentsResult] = await Promise.all([admin.from("billing_recipients").select("email,recipient_type").eq("billing_id", billing.id), admin.from("billing_documents").select("id").eq("billing_id", billing.id).eq("is_current", true).maybeSingle(), admin.from("billing_items").select("id", { count: "exact", head: true }).eq("billing_id", billing.id), admin.from("billing_applied_adjustments").select("type_snapshot,reason_snapshot,total_snapshot").eq("billing_id", billing.id).order("created_at").order("id")]);
+      if (recipientsResult.error || documentResult.error || !documentResult.data || itemsResult.error || adjustmentsResult.error) throw new Error("PDF, destinatários, itens ou ajustes indisponíveis.");
+      const recipients = recipientsResult.data ?? []; const join = (type: string) => recipients.filter(row => row.recipient_type === type).map(row => row.email).join(", ");
+      const to = addresses(join("TO")), cc = addresses(join("CC")), bcc = addresses(join("BCC"));
+      if (!to.length) throw new Error("não possui destinatário principal.");
+      const company = related<{ name: string }>(billing.companies)?.name ?? "Empresa"; const unit = related<{ name: string }>(billing.billing_units)?.name ?? "Departamento"; const reference = related<{ reference_year: number; reference_month: number }>(billing.billing_periods);
+      if (!reference) throw new Error("não possui período.");
+      const email = buildBillingEmail({ companyName: company, unitName: unit, month: reference.reference_month, year: reference.reference_year, assetCount: itemsResult.count ?? 0, finalAmount: Number(billing.final_amount), debitsAmount: Number(billing.debits_amount), creditsAmount: Number(billing.credits_amount), discountAmount: Number(billing.discount_amount), adjustments: (adjustmentsResult.data ?? []).map(adjustment => ({ type: adjustment.type_snapshot, reason: adjustment.reason_snapshot, totalAmount: Number(adjustment.total_snapshot) })) }, template.template);
+      const scheduledResult = await admin.rpc("schedule_billing_email", { p_billing_id: billing.id, p_scheduled_for: scheduledAt.toISOString(), p_to: to, p_cc: cc, p_bcc: bcc, p_subject: email.subject, p_body: email.body, p_document_id: documentResult.data.id, p_idempotency_key: randomUUID(), p_actor_id: user.id });
+      if (scheduledResult.error) throw new Error("não foi possível gravar o agendamento.");
+      scheduled += 1;
+    } catch (cause) { failures.push(`${billing.billing_number}: ${cause instanceof Error ? cause.message : "falha inesperada"}`); }
+  }
+  revalidatePath("/cobrancas/historico"); revalidatePath("/cobrancas");
+  if (!scheduled) return { error: `Nenhum BM foi agendado. ${failures.slice(0, 3).join(" ")}` };
+  return { success: `${scheduled} BM(s) agendado(s) para ${scheduledDate.data.split("-").reverse().join("/")}${generatedPdf ? `; ${generatedPdf} PDF(s) foram gerados automaticamente` : ""}.`, error: failures.length ? `${failures.length} BM(s) não foram agendados: ${failures.slice(0, 3).join(" ")}` : undefined };
 }
 
 const approveSchema=z.object({id:z.string().uuid(),confirmation:z.literal("APPROVE")});

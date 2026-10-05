@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { competenceFromIsoDate, formatCompetence, nextCompetence } from "@/features/adjustments/domain/schedule-adjustment";
+import { resolveCompanyBillingCycle } from "@/features/billing/domain/company-billing-cycle";
 import { parseBrlInput } from "@/features/pricing/domain/pricing";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/services/auth/get-current-user";
@@ -30,24 +31,32 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
   const target = targetResult.data;
   if (targetResult.error || !target || !target.active || !target.billing_enabled) return { error: "A empresa e obra/departamento de destino precisam estar ativas e habilitadas para cobrança." };
 
-  // A dated adjustment always belongs to the following month's BM. It must never silently
-  // move to a later competence, otherwise the financial effect becomes hard to audit.
-  const competence = nextCompetence(competenceFromIsoDate(data.adjustmentDate));
+  // The chosen department is the financial destination. When the company has
+  // an individual cycle, the adjustment follows that cycle — never the asset's
+  // current Milldesk location and never the legacy global competence.
+  const cycleResult = await supabase.from("company_billing_cycles").select("cycle_start_day,scheduled_send_day,scheduled_send_month_offset,contestation_hours,effective_from,enabled").eq("company_id", target.company_id).maybeSingle();
+  if (cycleResult.error) return { error: "Não foi possível verificar o ciclo de faturamento da empresa." };
+  const cycle = cycleResult.data?.enabled ? cycleResult.data : null;
+  const companyWindow = cycle ? resolveCompanyBillingCycle(data.adjustmentDate, { cycleStartDay: cycle.cycle_start_day, scheduledSendDay: cycle.scheduled_send_day, scheduledSendMonthOffset: cycle.scheduled_send_month_offset as 0 | 1, contestationHours: cycle.contestation_hours }) : null;
+  if (cycle?.effective_from && companyWindow && companyWindow.startDate < cycle.effective_from) return { error: "O ciclo individual desta empresa ainda não está vigente para a data do ajuste." };
+  const competence = companyWindow ? `${companyWindow.endDate.slice(0, 7)}` : nextCompetence(competenceFromIsoDate(data.adjustmentDate));
   const [year, month] = competence.split("-").map(Number);
-  const existingPeriod = await supabase.from("billing_periods").select("id,status").eq("reference_year", year).eq("reference_month", month).maybeSingle();
-  if (existingPeriod.error) return { error: "Não foi possível verificar a competência do ajuste." };
+  let periodQuery = supabase.from("billing_periods").select("id,status");
+  periodQuery = companyWindow ? periodQuery.eq("company_id", target.company_id).eq("start_date", companyWindow.startDate).eq("end_date", companyWindow.endDate) : periodQuery.is("company_id", null).eq("reference_year", year).eq("reference_month", month);
+  const existingPeriod = await periodQuery.maybeSingle();
+  if (existingPeriod.error) return { error: "Não foi possível verificar o período do ajuste." };
   let targetPeriod: { id: string; status: string } | null = existingPeriod.data;
   if (targetPeriod) {
     const existingBilling = await supabase.from("billings").select("id").eq("billing_period_id", targetPeriod.id).eq("company_id", target.company_id).eq("billing_unit_id", target.id).eq("is_active_version", true).neq("status", "CANCELLED").limit(1).maybeSingle();
     if (existingBilling.error) return { error: "Não foi possível verificar se já existe BM para a competência." };
-    if (existingBilling.data || targetPeriod.status === "CLOSED") return { error: `O BM de ${formatCompetence(competence)} já foi iniciado ou encerrado para esta obra. Pause/corrija o BM para incluir o ajuste nesta competência; o sistema não o transferirá automaticamente para outro mês.` };
+    if (existingBilling.data || targetPeriod.status === "CLOSED") return { error: `O BM de ${companyWindow ? `${companyWindow.startDate.split("-").reverse().join("/")} a ${companyWindow.endDate.split("-").reverse().join("/")}` : formatCompetence(competence)} já foi iniciado ou encerrado para esta obra. Pause/corrija o BM para incluir o ajuste neste período; o sistema não o transferirá automaticamente.` };
     if (targetPeriod.status === "CANCELLED") {
       const reopened = await supabase.from("billing_periods").update({ status: "OPEN" }).eq("id", targetPeriod.id);
-      if (reopened.error) return { error: `Não foi possível reabrir a competência ${formatCompetence(competence)} para o ajuste.` };
+      if (reopened.error) return { error: `Não foi possível reabrir o período ${companyWindow ? "da empresa" : formatCompetence(competence)} para o ajuste.` };
       targetPeriod = { ...targetPeriod, status: "OPEN" };
     }
   } else {
-    const created = await supabase.from("billing_periods").insert({ reference_year: year, reference_month: month, start_date: `${competence}-01`, end_date: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) }).select("id,status").single();
+    const created = await supabase.from("billing_periods").insert(companyWindow ? { company_id: target.company_id, reference_year: year, reference_month: month, start_date: companyWindow.startDate, end_date: companyWindow.endDate } : { reference_year: year, reference_month: month, start_date: `${competence}-01`, end_date: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) }).select("id,status").single();
     if (created.error) return { error: "Não foi possível abrir a competência do ajuste." };
     targetPeriod = created.data;
   }
@@ -63,7 +72,8 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
   const approved = await supabase.rpc("transition_adjustment", { p_adjustment_id: inserted.data.id, p_target: "APPROVED", p_reason: null });
   if (approved.error) return { error: "O ajuste foi salvo como rascunho, mas não pôde ser programado. Use “Aprovar legado” na lista." };
   revalidatePath("/ajustes"); revalidatePath("/cobrancas");
-  return { success: `Ajuste de ${datePtBr} salvo e programado para o BM de ${formatCompetence(competence)}.` };
+  const periodLabel = companyWindow ? `${companyWindow.startDate.split("-").reverse().join("/")} a ${companyWindow.endDate.split("-").reverse().join("/")}` : formatCompetence(competence);
+  return { success: `Ajuste de ${datePtBr} salvo e programado para o BM de ${periodLabel}.` };
 }
 
 export async function approveAdjustment(formData: FormData) {
@@ -77,9 +87,10 @@ export async function updateAdjustment(formData:FormData):Promise<AdjustmentStat
   const user=await getCurrentUser();if(!user||!user.roles.some(role=>role==="ADMIN"||role==="TI_BILLING"))return{error:"Perfil sem permissão."};
   const parsed=manageSchema.safeParse({id:formData.get("id"),targetBillingUnitId:formData.get("targetBillingUnitId"),type:formData.get("type"),reason:formData.get("reason"),description:formData.get("description")??"",amount:formData.get("amount")});if(!parsed.success)return{error:parsed.error.issues[0]?.message??"Dados inválidos."};
   let amount:string;try{amount=parseBrlInput(parsed.data.amount);}catch{return{error:"Informe um valor válido."};}
-  const supabase=await createClient();const [current,targetResult]=await Promise.all([supabase.from("billing_adjustments").select("description").eq("id",parsed.data.id).maybeSingle(),supabase.from("billing_units").select("id,company_id,active,billing_enabled").eq("id",parsed.data.targetBillingUnitId).maybeSingle()]);if(current.error||!current.data)return{error:"Ajuste não encontrado."};const target=targetResult.data;if(targetResult.error||!target||!target.active||!target.billing_enabled)return{error:"O destino financeiro precisa estar ativo e habilitado para cobrança."};
-  const marker=current.data.description.match(/^\[DATA_AJUSTE:\d{4}-\d{2}-\d{2}\]\s*/)?.[0]??"";
-  const result=await supabase.rpc("update_pending_adjustment",{p_adjustment_id:parsed.data.id,p_type:parsed.data.type,p_reason:parsed.data.reason,p_description:`${marker}${parsed.data.description||parsed.data.reason}`,p_amount:amount,p_company_id:target.company_id,p_billing_unit_id:target.id});
+  const supabase=await createClient();const [current,targetResult]=await Promise.all([supabase.from("billing_adjustments").select("description,billing_period_id").eq("id",parsed.data.id).maybeSingle(),supabase.from("billing_units").select("id,company_id,active,billing_enabled").eq("id",parsed.data.targetBillingUnitId).maybeSingle()]);if(current.error||!current.data)return{error:"Ajuste não encontrado."};const target=targetResult.data;if(targetResult.error||!target||!target.active||!target.billing_enabled)return{error:"O destino financeiro precisa estar ativo e habilitado para cobrança."};
+  const markerMatch=current.data.description.match(/^\[DATA_AJUSTE:(\d{4}-\d{2}-\d{2})\]\s*/);const marker=markerMatch?.[0]??"";let periodId=current.data.billing_period_id;
+  if(markerMatch){const cycleResult=await supabase.from("company_billing_cycles").select("cycle_start_day,scheduled_send_day,scheduled_send_month_offset,contestation_hours,effective_from,enabled").eq("company_id",target.company_id).maybeSingle();if(cycleResult.error)return{error:"Não foi possível verificar o ciclo da empresa."};const cycle=cycleResult.data?.enabled?cycleResult.data:null;if(cycle){const window=resolveCompanyBillingCycle(markerMatch[1],{cycleStartDay:cycle.cycle_start_day,scheduledSendDay:cycle.scheduled_send_day,scheduledSendMonthOffset:cycle.scheduled_send_month_offset as 0|1,contestationHours:cycle.contestation_hours});if(cycle.effective_from&&window.startDate<cycle.effective_from)return{error:"O ciclo individual ainda não está vigente para este ajuste."};const existing=await supabase.from("billing_periods").select("id,status").eq("company_id",target.company_id).eq("start_date",window.startDate).eq("end_date",window.endDate).maybeSingle();if(existing.error)return{error:"Não foi possível localizar o período da empresa."};if(existing.data?.status==="CLOSED"||existing.data?.status==="SENT")return{error:"O período de destino já está fechado ou em envio."};if(existing.data)periodId=existing.data.id;else{const [year,month]=window.endDate.slice(0,7).split("-").map(Number);const created=await supabase.from("billing_periods").insert({company_id:target.company_id,reference_year:year,reference_month:month,start_date:window.startDate,end_date:window.endDate}).select("id").single();if(created.error||!created.data)return{error:"Não foi possível abrir o período da empresa para este ajuste."};periodId=created.data.id;}}}
+  const result=await supabase.rpc("update_pending_adjustment_destination",{p_adjustment_id:parsed.data.id,p_billing_period_id:periodId,p_type:parsed.data.type,p_reason:parsed.data.reason,p_description:`${marker}${parsed.data.description||parsed.data.reason}`,p_amount:amount,p_company_id:target.company_id,p_billing_unit_id:target.id});
   if(result.error)return{error:"Não foi possível editar este ajuste. Ele pode já estar contabilizado em um BM."};
   revalidatePath("/ajustes");revalidatePath("/cobrancas");
   return{success:"Ajuste atualizado."};

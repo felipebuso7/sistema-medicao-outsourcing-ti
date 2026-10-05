@@ -70,7 +70,7 @@ export async function loadDashboardSummary(client: SupabaseClient, requestedComp
     client.from("assets").select("id", { count: "exact", head: true }).eq("enabled", true).or("company_id.is.null,billing_unit_id.is.null"),
     client.from("companies").select("id", { count: "exact", head: true }).eq("active", true),
     client.from("billing_units").select("id", { count: "exact", head: true }).eq("active", true),
-    client.from("billing_periods").select("id").eq("reference_year", year).eq("reference_month", month).maybeSingle(),
+    client.from("billing_periods").select("id").is("company_id", null).eq("reference_year", year).eq("reference_month", month).maybeSingle(),
     client.from("inventory_imports").select("status,started_at,received_count,inserted_count,updated_count,error_count").order("started_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const checks = [["ativos", assets.error], ["vínculos comerciais", unmapped.error], ["empresas", companies.error], ["departamentos", units.error], ["competência", period.error], ["sincronização", latestImport.error]] as const;

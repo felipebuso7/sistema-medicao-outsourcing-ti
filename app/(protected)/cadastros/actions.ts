@@ -83,6 +83,30 @@ export async function setCompanyBilling(formData: FormData) {
   revalidatePath("/cadastros"); revalidatePath("/cobrancas");
 }
 
+export async function saveCompanyBillingCycle(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite configurar o faturamento por empresa." };
+  const companyId = z.string().uuid().safeParse(formData.get("companyId"));
+  const cycleStartDay = z.coerce.number().int().min(1).max(28).safeParse(formData.get("cycleStartDay"));
+  const scheduledSendDay = z.coerce.number().int().min(1).max(31).safeParse(formData.get("scheduledSendDay"));
+  const scheduledSendMonthOffset = z.coerce.number().int().min(0).max(1).safeParse(formData.get("scheduledSendMonthOffset"));
+  const contestationHours = z.coerce.number().int().min(0).max(720).safeParse(formData.get("contestationHours"));
+  const effectiveFromRaw = String(formData.get("effectiveFrom") ?? "").trim();
+  const effectiveFrom = effectiveFromRaw ? z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse(effectiveFromRaw) : null;
+  if (!companyId.success || !cycleStartDay.success || !scheduledSendDay.success || !scheduledSendMonthOffset.success || !contestationHours.success || (effectiveFromRaw && !effectiveFrom?.success)) return { error: "Revise os dados da política de faturamento." };
+  const enabled = checked(formData, "enabled");
+  if (enabled && !effectiveFromRaw) return { error: "Informe a vigência antes de habilitar o novo ciclo por empresa." };
+  if (enabled) {
+    const { data: openPeriod, error } = await context.supabase.from("billing_periods").select("id").in("status", ["OPEN", "CALCULATED", "UNDER_REVIEW", "SENT"]).limit(1).maybeSingle();
+    if (error) return { error: "Não foi possível verificar o fechamento atual antes de habilitar a empresa." };
+    if (openPeriod) return { error: "Existe um fechamento global em andamento. Salve como planejamento e habilite este novo ciclo somente após concluir o Fiscal atual." };
+  }
+  const { error } = await context.supabase.from("company_billing_cycles").upsert({ company_id: companyId.data, cycle_start_day: cycleStartDay.data, scheduled_send_day: scheduledSendDay.data, scheduled_send_month_offset: scheduledSendMonthOffset.data, contestation_hours: contestationHours.data, effective_from: effectiveFromRaw || null, enabled, created_by: context.user.id, updated_by: context.user.id }, { onConflict: "company_id" });
+  if (error) return { error: "Não foi possível salvar a política de faturamento da empresa." };
+  revalidatePath("/cadastros"); revalidatePath("/cobrancas"); revalidatePath("/cobrancas/gerar");
+  return { success: enabled ? "Novo ciclo por empresa habilitado para os próximos fechamentos." : "Política salva em planejamento; o fluxo atual permanece inalterado." };
+}
+
 export async function setUnitBilling(formData: FormData) {
   const context = await authorizedClient(); if (!context) return;
   const id = z.string().uuid().safeParse(formData.get("id")); if (!id.success) return;
