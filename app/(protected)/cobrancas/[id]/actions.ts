@@ -96,10 +96,17 @@ export async function sendAllBillingsForCompetence(_: BillingEmailActionState, f
   const user = await authorized();
   if (!user) return { error: "Perfil sem permissão para enviar boletins." };
   const competence = String(formData.get("competence") ?? "");
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) return { error: "Competência inválida." };
+  const periodId = z.string().uuid().safeParse(formData.get("periodId"));
+  if (!periodId.success && !/^\d{4}-(0[1-9]|1[0-2])$/.test(competence)) return { error: "Competência inválida." };
   if (!getEmailConfiguration().ready) return { error: "Configure o provedor de e-mail em Administração antes do envio em lote." };
   const [year, month] = competence.split("-").map(Number); const admin = createAdminClient();
-  const { data: billings, error } = await admin.from("billings").select("id,status,billing_number,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("is_active_version", true).in("status", ["CALCULATED", "READY"]).eq("billing_periods.reference_year", year).eq("billing_periods.reference_month", month).order("billing_number");
+  let targetPeriodId = periodId.success ? periodId.data : null;
+  if (!targetPeriodId) {
+    const legacyPeriod = await admin.from("billing_periods").select("id").is("company_id", null).eq("reference_year", year).eq("reference_month", month).maybeSingle();
+    if (legacyPeriod.error || !legacyPeriod.data) return { error: "Competência mensal não encontrada." };
+    targetPeriodId = legacyPeriod.data.id;
+  }
+  const { data: billings, error } = await admin.from("billings").select("id,status,billing_number,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("billing_period_id", targetPeriodId).eq("is_active_version", true).in("status", ["CALCULATED", "READY"]).order("billing_number");
   if (error) return { error: "Não foi possível consultar os BMs pendentes desta competência." };
   if (!billings?.length) return { error: "Não há BMs pendentes de emissão ou envio nesta competência." };
   let template; try { template = await loadBmTemplate(admin); } catch { return { error: "Não foi possível carregar o template de e-mail." }; }
