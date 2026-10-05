@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/dispatch-billing-emails",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron/sync-milldesk-inventory",
+      "schedule": "0 9 * * *"
     }
   ]
 }
