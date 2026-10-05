@@ -20,12 +20,12 @@ export async function reviseBilling(_:RevisionState,data:FormData):Promise<Revis
  if(!parsed.success)return{error:"Confirme a revisão e informe um motivo de 10 a 2.000 caracteres."};
  try{
   const client=await createClient();
-  const source=await client.from("billings").select("id,status,is_active_version,company_id,billing_unit_id,billing_periods(reference_year,reference_month,status)").eq("id",parsed.data.id).maybeSingle();
+  const source=await client.from("billings").select("id,status,is_active_version,company_id,billing_unit_id,billing_periods(id,reference_year,reference_month,status)").eq("id",parsed.data.id).maybeSingle();
   if(source.error||!source.data)return{error:"BM não encontrado."};
   if(source.data.status!=="CONTESTED"||!source.data.is_active_version)return{error:"Somente o BM ativo em contestação pode ser recalculado."};
   const period=Array.isArray(source.data.billing_periods)?source.data.billing_periods[0]:source.data.billing_periods;
   if(!period||!["OPEN","CALCULATED","UNDER_REVIEW"].includes(period.status))return{error:"A competência não permite revisão."};
-  const billing=source.data;const competence=`${period.reference_year}-${String(period.reference_month).padStart(2,"0")}`;
+  const billing=source.data;
   const applied=await client.from("billing_applied_adjustments").select("adjustment_id,billing_item_id,type_snapshot,reason_snapshot,description_snapshot,amount_snapshot,quantity_snapshot,total_snapshot").eq("billing_id",parsed.data.id).is("released_at",null);if(applied.error)throw applied.error;
   const itemIds=(applied.data??[]).map(a=>a.billing_item_id).filter(Boolean) as string[];
   const oldItems=itemIds.length?await client.from("billing_items").select("id,asset_id").in("id",itemIds):{data:[],error:null};if(oldItems.error)throw oldItems.error;
@@ -33,7 +33,7 @@ export async function reviseBilling(_:RevisionState,data:FormData):Promise<Revis
   const definitions=adjustmentIds.length?await client.from("billing_adjustments").select("id,scope,asset_id,company_id,billing_unit_id").in("id",adjustmentIds):{data:[],error:null};if(definitions.error)throw definitions.error;
   const assetByItem=new Map((oldItems.data??[]).map(i=>[i.id,i.asset_id]));const definitionById=new Map((definitions.data??[]).map(a=>[a.id,a]));
   const retained=(applied.data??[]).map(a=>{const definition=definitionById.get(a.adjustment_id);if(!definition)throw new Error("Ajuste anterior sem definição");return{id:a.adjustment_id,type:a.type_snapshot,reason:a.reason_snapshot,description:a.description_snapshot,amountCents:decimalToCents(a.amount_snapshot),quantity:a.quantity_snapshot,scope:definition.scope,assetId:a.billing_item_id?assetByItem.get(a.billing_item_id)??definition.asset_id:definition.asset_id,companyId:definition.company_id??billing.company_id,billingUnitId:definition.billing_unit_id??billing.billing_unit_id} as PreviewAdjustment;});
-  const loaded=await loadBillingPreview(client,competence,retained);if(!loaded)return{error:"Competência não encontrada."};
+  const loaded=await loadBillingPreview(client,{periodId:period.id},retained);if(!loaded)return{error:"Competência não encontrada."};
   const group=loaded.preview.groups.find(g=>g.companyId===billing.company_id&&g.billingUnitId===billing.billing_unit_id);
   if(!group)return{error:"A prévia corrigida não contém este departamento. Confira inventário, cobrança e vigências."};
   const blockers=loaded.preview.issues.filter(i=>i.blocking&&(!i.assetId||group.items.some(x=>x.asset.id===i.assetId)));if(blockers.length)return{error:`Revisão bloqueada por ${blockers.length} pendência(s) no departamento.`};
