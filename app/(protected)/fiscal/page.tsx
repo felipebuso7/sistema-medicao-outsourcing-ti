@@ -29,16 +29,18 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
   const competence = query.competence ?? currentCompetence();
   const requestedPeriodId = /^[0-9a-f-]{36}$/i.test(query.periodId ?? "") ? query.periodId! : null;
   let [referenceYear, referenceMonth] = competence.split("-").map(Number);
-  let rows: FiscalRow[] = [], previewRows: PreviewRow[] = [], previewAssets: PreviewAsset[] = [], statusRows: BillingStatusRow[] = [], preview: Preview | null = null, periodId: string | null = null, periodStatus: string | null = null, batch: Batch | null = null, document: Document | null = null, pdfDocument: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = []; let fiscalTo: string[] = [], fiscalCc: string[] = [];
+  let rows: FiscalRow[] = [], previewRows: PreviewRow[] = [], previewAssets: PreviewAsset[] = [], statusRows: BillingStatusRow[] = [], preview: Preview | null = null, periodId: string | null = null, periodStatus: string | null = null, periodCompanyName: string | null = null, batch: Batch | null = null, document: Document | null = null, pdfDocument: Document | null = null, closure: Closure | null = null, emailLogs: EmailLog[] = []; let fiscalTo: string[] = [], fiscalCc: string[] = [];
 
   if (hasSupabaseEnvironment()) {
     const client = await createClient();
-    let periodQuery = client.from("billing_periods").select("id,status,reference_year,reference_month,company_id");
+    let periodQuery = client.from("billing_periods").select("id,status,reference_year,reference_month,company_id,companies(name)");
     periodQuery = requestedPeriodId ? periodQuery.eq("id", requestedPeriodId) : periodQuery.is("company_id", null).eq("reference_year", referenceYear).eq("reference_month", referenceMonth);
     const [{ data: period }, { data: recipients }] = await Promise.all([periodQuery.maybeSingle(), client.from("fiscal_email_settings").select("to_addresses,cc_addresses").eq("singleton", true).maybeSingle()]);
     fiscalTo = recipients?.to_addresses ?? []; fiscalCc = recipients?.cc_addresses ?? [];
     if (period) {
       periodId = period.id; periodStatus = period.status; referenceYear = period.reference_year; referenceMonth = period.reference_month;
+      const company = Array.isArray(period.companies) ? period.companies[0] : period.companies;
+      periodCompanyName = company?.name ?? null;
       const [bulletins, allBillings, batches, previews] = await Promise.all([
         client.from("billings").select("id,billing_number,final_amount,companies(name),billing_units(name),billing_items(count)").eq("billing_period_id", period.id).eq("status", "APPROVED").order("billing_number"),
         client.from("billings").select("id,billing_number,status,final_amount,calculation_hash,companies(name),billing_units(name),billing_items(count)").eq("billing_period_id", period.id).eq("is_active_version", true).neq("status", "CANCELLED").order("billing_number"),
@@ -81,7 +83,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
 
   return <div className="mx-auto max-w-7xl space-y-6">
     <section className="flex flex-wrap items-end justify-between gap-4">
-      <div><p className="text-xs font-bold uppercase tracking-wider text-[#ef762f]">Fiscal</p><h2 className="mt-2 text-2xl font-bold">Consolidado fiscal</h2><p className="mt-1 text-sm text-slate-500">Consolidação imutável dos boletins aprovados, PDF e planilha Google para faturamento.</p></div>
+      <div><p className="text-xs font-bold uppercase tracking-wider text-[#ef762f]">Fiscal</p><h2 className="mt-2 text-2xl font-bold">Consolidado fiscal{periodCompanyName ? ` · ${periodCompanyName}` : ""}</h2><p className="mt-1 text-sm text-slate-500">{periodCompanyName ? "Consolidação exclusiva da empresa, com PDF e planilha Google para faturamento." : "Consolidação imutável dos boletins aprovados, PDF e planilha Google para faturamento."}</p></div>
       {requestedPeriodId ? <Link href="/fiscal" className="rounded-lg border border-[#0b334f] px-4 py-2 text-sm font-bold text-[#0b334f]">Consultar outra competência</Link> : <form className="flex gap-2"><input className="rounded-lg border bg-white px-3 py-2 text-sm" name="competence" type="month" defaultValue={competence}/><button className="rounded-lg bg-[#0b334f] px-4 py-2 text-sm font-bold text-white">Consultar</button></form>}
     </section>
 
