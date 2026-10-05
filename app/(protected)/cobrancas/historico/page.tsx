@@ -6,8 +6,10 @@ import { DiscardPeriodButton } from "@/components/billing/discard-period-button"
 import { CancelBillingForm } from "@/components/billing/cancel-billing-form";
 import { HideCancelledBillingButton } from "@/components/billing/hide-cancelled-billing-button";
 import { SendAllBillingsButton } from "@/components/billing/send-all-billings-button";
+import { ScheduleAllBillingsForm } from "@/components/billing/schedule-all-billings-form";
 import { ForceFiscalButton } from "@/components/billing/force-fiscal-button";
 import { FiscalPreviewButton } from "@/components/fiscal/fiscal-preview-button";
+import { resolveCompanyBillingCycle } from "@/features/billing/domain/company-billing-cycle";
 
 type Relation<T> = T | T[] | null;
 type Billing = {
@@ -18,7 +20,7 @@ type Billing = {
   billing_units: Relation<{ name: string }>;
   billing_periods: Relation<{ id: string; reference_year: number; reference_month: number }>;
 };
-type Period = { id: string; reference_year: number; reference_month: number; status: string; company_id: string | null; companies: Relation<{ name: string }> };
+type Period = { id: string; reference_year: number; reference_month: number; start_date: string; end_date: string; status: string; company_id: string | null; companies: Relation<{ name: string }> };
 function related<T>(value: Relation<T>): T | null { return Array.isArray(value) ? value[0] ?? null : value; }
 
 function nextAction(status: string) {
@@ -37,13 +39,14 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
   const competence = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.competencia ?? "") ? params.competencia! : null;
   const periodId = /^[0-9a-f-]{36}$/i.test(params.periodId ?? "") ? params.periodId! : null;
   const client = await createClient();
-  const [{ data, error }, { data: periodData }, {data: hiddenData}] = await Promise.all([
+  const [{ data, error }, { data: periodData }, {data: hiddenData}, {data: cycleData}] = await Promise.all([
     client.from("billings")
       .select("id,billing_number,version,status,base_amount,debits_amount,credits_amount,discount_amount,final_amount,companies(name),billing_units(name),billing_periods(id,reference_year,reference_month)")
       .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(100),
-    client.from("billing_periods").select("id,reference_year,reference_month,status,company_id,companies(name)").neq("status","CANCELLED")
+    client.from("billing_periods").select("id,reference_year,reference_month,start_date,end_date,status,company_id,companies(name)").neq("status","CANCELLED")
       .order("reference_year", { ascending: false }).order("reference_month", { ascending: false }).limit(12),
     client.from("billing_display_exclusions").select("billing_id"),
+    client.from("company_billing_cycles").select("company_id,cycle_start_day,scheduled_send_day,scheduled_send_month_offset,contestation_hours").eq("enabled", true),
   ]);
   const hidden=new Set((hiddenData??[]).map(row=>row.billing_id));const allBillings = ((data ?? []) as unknown as Billing[]).filter(billing=>!hidden.has(billing.id));
   const billings = periodId ? allBillings.filter((billing) => related(billing.billing_periods)?.id === periodId) : competence ? allBillings.filter((billing) => {
@@ -57,6 +60,11 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
   const correctionCount = statusCount("CONTESTED");
   const fiscalCount = statusCount("APPROVED");
   const selectedPeriod = periodId ? periods.find(period => period.id === periodId) ?? null : competence ? periods.find(period => !period.company_id && `${period.reference_year}-${String(period.reference_month).padStart(2, "0")}` === competence) ?? null : null;
+  const selectedCycle = selectedPeriod?.company_id ? (cycleData ?? []).find(cycle => cycle.company_id === selectedPeriod.company_id) ?? null : null;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const tomorrow = new Date(`${today}T00:00:00Z`); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const schedulePreview = selectedPeriod && selectedCycle ? resolveCompanyBillingCycle(selectedPeriod.end_date, { cycleStartDay: selectedCycle.cycle_start_day, scheduledSendDay: selectedCycle.scheduled_send_day, scheduledSendMonthOffset: selectedCycle.scheduled_send_month_offset as 0 | 1, contestationHours: selectedCycle.contestation_hours }) : null;
+  const suggestedScheduleDate = schedulePreview && schedulePreview.scheduledSendDate > today ? schedulePreview.scheduledSendDate : tomorrow.toISOString().slice(0, 10);
   const forceFiscalEligible = Boolean(selectedPeriod && awaitingCount > 0 && pendingCount === 0 && correctionCount === 0 && billings.filter(billing => billing.status !== "CANCELLED").every(billing => ["SENT", "APPROVED"].includes(billing.status)));
   return <div className="mx-auto max-w-7xl space-y-6">
     <header className="flex flex-wrap items-end justify-between gap-4">
@@ -65,7 +73,7 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
         <p className="mt-1 text-sm text-slate-500">{selectedPeriod ? "Acompanhe e execute a próxima ação de cada departamento." : "Últimos 100 boletins, com suas versões por competência, empresa e departamento."}</p></div>
       <Link href="/cobrancas/gerar" className="rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-sm font-bold text-white">Iniciar novo fechamento</Link>
     </header>
-    {selectedPeriod && pendingCount ? <section className="flex justify-end"><SendAllBillingsButton competence={competence ?? undefined} periodId={selectedPeriod.company_id ? selectedPeriod.id : undefined} count={pendingCount}/></section> : null}
+    {selectedPeriod && pendingCount ? <section className="flex flex-wrap items-end justify-end gap-3 rounded-xl border bg-white p-4"><div className="mr-auto"><strong className="text-sm text-[#0c2c3d]">Envio dos BMs pendentes</strong><p className="mt-1 text-xs text-slate-500">O envio imediato é manual. Para empresas com agenda individual, você também pode deixar todos os BMs programados para 09h (Brasília).</p></div><SendAllBillingsButton competence={competence ?? undefined} periodId={selectedPeriod.company_id ? selectedPeriod.id : undefined} count={pendingCount}/>{selectedPeriod.company_id && selectedCycle ? <ScheduleAllBillingsForm periodId={selectedPeriod.id} count={pendingCount} suggestedDate={suggestedScheduleDate}/> : null}</section> : null}
     <section className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950">
       <h3 className="font-bold">Fluxo mensal persistente</h3>
       <p className="mt-2">1. Iniciar e calcular · 2. Gerar e salvar · 3. Gerar PDF e enviar · 4. Corrigir e reenviar, se necessário · 5. Após 72 horas do último envio real, liberar para o Fiscal — ou dispensar o prazo em lote, mediante confirmação · 6. Enviar o consolidado e encerrar a competência.</p>
