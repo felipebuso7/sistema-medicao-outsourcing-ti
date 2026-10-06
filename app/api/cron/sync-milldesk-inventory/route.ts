@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { getMilldeskConfig } from "@/features/inventory/milldesk-config";
+import { getMilldeskConfig, hasMilldeskConfig } from "@/features/inventory/milldesk-config";
 import { MilldeskInventoryProvider } from "@/features/inventory/providers/milldesk-inventory-provider";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { InventoryRepository } from "@/repositories/inventory-repository";
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return Response.json({ error: "unauthorized" }, { status: 401 });
   const { url, token } = getMilldeskConfig();
-  if (!url) return Response.json({ error: "milldesk_not_configured" }, { status: 503 });
+  if (!hasMilldeskConfig()) return Response.json({ error: "milldesk_not_configured" }, { status: 503 });
   const admin = createAdminClient();
   const owner = await admin.from("user_roles").select("user_id").eq("role", "OWNER").limit(1).maybeSingle();
   if (owner.error || !owner.data?.user_id) return Response.json({ error: "inventory_cron_actor_not_configured" }, { status: 503 });
