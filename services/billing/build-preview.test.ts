@@ -40,6 +40,11 @@ describe("prévia mensal por departamento", () => {
     expect(geotecnia?.adjustmentsCents).toBe(-17900);
     expect(sesmt?.adjustmentsCents).toBe(0);
   });
+  it("preserva o destino selecionado para ajuste mesmo sem cobrança recorrente na obra", () => {
+    const result = buildBillingPreview({ ...input, assets: [{ ...asset, billingUnitBillingEnabled: false }], adjustments: [{ id: "old-project-credit", type: "CREDIT", reason: "Estorno", description: "Cobrança anterior", amountCents: 17900, quantity: 1, scope: "BILLING_UNIT", assetId: null, companyId: "old-company", companyName: "Zigurate", billingUnitId: "old-project", billingUnitName: "Geotecnia" }] });
+    expect(result.issues).toEqual([]);
+    expect(result.groups).toEqual([expect.objectContaining({ companyId: "old-company", billingUnitId: "old-project", companyName: "Zigurate", billingUnitName: "Geotecnia", items: [], baseCents: 0, adjustmentsCents: -17900, totalCents: 0 })]);
+  });
   it("não cobra duas vezes o ativo legado quando a versão com ID externo existe", () => {
     const result = buildBillingPreview({ ...input, assets: [
       { ...asset, id: "legacy", externalAssetId: null },
