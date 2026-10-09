@@ -6,7 +6,7 @@ import { hasSupabaseEnvironment } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
 type Relation<T> = T | T[] | null;
-type AdjustmentTarget = { id: string; companyId: string; companyName: string; billingUnitName: string };
+type AdjustmentTarget = { id: string; companyId: string; companyName: string; billingUnitName: string; active: boolean; billingEnabled: boolean };
 type Adjustment = { id: string; type: string; reason: string; description: string; amount: string | number; status: string; created_at: string; company_id: string | null; billing_unit_id: string | null; billing_periods: Relation<{ reference_year: number; reference_month: number }>; assets: Relation<{ hostname: string | null; serial: string | null; employee_name: string | null }> };
 const related = <T,>(value: Relation<T>) => Array.isArray(value) ? value[0] ?? null : value;
 
@@ -17,10 +17,10 @@ export default async function AdjustmentsPage() {
     const client = await createClient();
     const [adjustmentResult, targetRows] = await Promise.all([
       client.from("billing_adjustments").select("id,type,reason,description,amount,status,created_at,company_id,billing_unit_id,billing_periods(reference_year,reference_month),assets(hostname,serial,employee_name)").neq("status", "CANCELLED").order("created_at", { ascending: false }).limit(100),
-      client.from("billing_units").select("id,company_id,name,companies(name)").eq("active", true).eq("billing_enabled", true).order("name"),
+      client.from("billing_units").select("id,company_id,name,active,billing_enabled,companies(name)").order("name"),
     ]);
     adjustments = (adjustmentResult.data ?? []) as unknown as Adjustment[];
-    targets = (targetRows.data ?? []).flatMap((row) => { const company = related(row.companies as Relation<{ name: string }>); return company ? [{ id: row.id, companyId: row.company_id, companyName: company.name, billingUnitName: row.name }] : []; });
+    targets = (targetRows.data ?? []).flatMap((row) => { const company = related(row.companies as Relation<{ name: string }>); return company ? [{ id: row.id, companyId: row.company_id, companyName: company.name, billingUnitName: row.name, active: row.active, billingEnabled: row.billing_enabled }] : []; }).sort((left, right) => left.companyName.localeCompare(right.companyName, "pt-BR") || left.billingUnitName.localeCompare(right.billingUnitName, "pt-BR"));
   }
 
   return <div className="mx-auto max-w-7xl space-y-6">

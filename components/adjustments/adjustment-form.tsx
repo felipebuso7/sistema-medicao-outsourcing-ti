@@ -15,7 +15,7 @@ export type AdjustmentAsset = {
   manufacturer: string | null;
   model: string | null;
 };
-export type AdjustmentTarget = { id: string; companyId: string; companyName: string; billingUnitName: string };
+export type AdjustmentTarget = { id: string; companyId: string; companyName: string; billingUnitName: string; active: boolean; billingEnabled: boolean };
 
 const initial: AdjustmentState = {};
 const field = "rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-[#ef762f]";
@@ -61,7 +61,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
       <Data label="Vínculo atual" value={`${selected.companyName} · ${selected.billingUnitName}`}/>
     </section> : serial ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Selecione um número de série válido da lista para carregar o ativo.</p> : null}
 
-    {selected ? <label className="grid gap-1 text-xs font-bold text-slate-600">Empresa e obra/departamento que receberão o ajuste<select className={field} name="targetBillingUnitId" value={targetBillingUnitId} onChange={(event) => setTargetSelection({ assetId: selected.id, billingUnitId: event.target.value })} required><option value="">Selecione o destino financeiro</option>{targets.map((target) => <option key={target.id} value={target.id}>{target.companyName} · {target.billingUnitName}</option>)}</select><span className="font-normal text-slate-500">Destino selecionado: {selectedTarget ? `${selectedTarget.companyName} · ${selectedTarget.billingUnitName}` : "selecione uma obra/departamento habilitado"}.</span></label> : null}
+    {selected ? <label className="grid gap-1 text-xs font-bold text-slate-600">Empresa e obra/departamento que receberão o ajuste<select className={field} name="targetBillingUnitId" value={targetBillingUnitId} onChange={(event) => setTargetSelection({ assetId: selected.id, billingUnitId: event.target.value })} required><option value="">Selecione o destino financeiro</option>{targets.map((target) => <option key={target.id} value={target.id}>{target.companyName} · {target.billingUnitName}{!target.active ? " · obra encerrada" : !target.billingEnabled ? " · sem cobrança recorrente" : ""}</option>)}</select><span className="font-normal text-slate-500">Destino selecionado: {selectedTarget ? `${selectedTarget.companyName} · ${selectedTarget.billingUnitName}` : "selecione uma obra/departamento"}. Ajustes em obras sem cobrança recorrente serão tratados em BM próprio, sem reativar os ativos.</span></label> : null}
 
     <div className="grid gap-4 md:grid-cols-3">
       <label className="grid gap-1 text-xs font-bold text-slate-600">Lançamento<select className={field} name="type" defaultValue="DEBIT"><option value="DEBIT">Débito / cobrança extra</option><option value="CREDIT">Crédito / abatimento</option></select></label>

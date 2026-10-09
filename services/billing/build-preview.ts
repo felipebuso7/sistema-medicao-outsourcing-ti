@@ -4,7 +4,7 @@ import { normalizeBillingDeliveryDate } from "../../features/billing/domain/deli
 
 export type PreviewAsset = { id:string;enabled:boolean;externalAssetId?:string|null;hostname:string|null;serial:string|null;employeeName:string|null;deliveredAt:string|null;companyId:string|null;companyName:string|null;companyBillingEnabled?:boolean;billingUnitId:string|null;billingUnitName:string|null;billingUnitBillingEnabled?:boolean;assetTypeId:string;assetTypeName?:string;manufacturer?:string|null;model?:string|null;patrimony?:string|null };
 export type PreviewRule = {id:string;assetTypeId:string;billingEnabled:boolean;monthlyPriceCents:number;pricingIssue?:string};
-export type PreviewAdjustment = BillingAdjustmentInput & {reason?:string;scope:"ASSET"|"BILLING_UNIT"|"BILLING";assetId:string|null;companyId:string|null;billingUnitId:string|null};
+export type PreviewAdjustment = BillingAdjustmentInput & {reason?:string;scope:"ASSET"|"BILLING_UNIT"|"BILLING";assetId:string|null;companyId:string|null;billingUnitId:string|null;companyName?:string|null;billingUnitName?:string|null};
 export type PreviewIssue={code:string;message:string;assetId?:string;blocking:boolean};
 export type BillingPreview={analyzed:number;charged:number;issues:PreviewIssue[];groups:Array<{companyId:string;companyName:string;billingUnitId:string;billingUnitName:string;baseCents:number;adjustmentsCents:number;totalCents:number;items:Array<{asset:PreviewAsset;charge:NonNullable<ReturnType<typeof calculateAssetCharge>>}>}>};
 
@@ -48,6 +48,19 @@ export function buildBillingPreview(input:{period:BillingPeriod;assets:PreviewAs
   }catch(error){issues.push({code:"CALCULATION_ERROR",message:error instanceof Error?error.message:"Erro de cálculo.",assetId:asset.id,blocking:true})}
  }
  const assetById=new Map(assets.map(asset=>[asset.id,asset]));
- for(const adjustment of input.adjustments.filter(a=>a.scope!=="ASSET"||assetById.get(a.assetId ?? "")?.companyId!==a.companyId||assetById.get(a.assetId ?? "")?.billingUnitId!==a.billingUnitId)){const key=`${adjustment.companyId}:${adjustment.billingUnitId}`;const group=groups.get(key);if(!group){issues.push({code:"ORPHAN_ADJUSTMENT",message:"Ajuste sem cobrança correspondente no destino financeiro selecionado.",blocking:true});continue}const effect=adjustmentEffect(adjustment.type as AdjustmentType,adjustment.amountCents,adjustment.quantity);group.adjustmentsCents+=effect;group.totalCents=Math.max(0,group.totalCents+effect)}
+ for(const adjustment of input.adjustments){
+  const currentAsset=adjustment.assetId?assetById.get(adjustment.assetId):undefined;
+  const key=`${adjustment.companyId}:${adjustment.billingUnitId}`;
+  const isAlreadyAppliedToAsset=adjustment.scope==="ASSET"&&currentAsset?.companyId===adjustment.companyId&&currentAsset?.billingUnitId===adjustment.billingUnitId&&groups.has(key);
+  if(isAlreadyAppliedToAsset)continue;
+  if(!adjustment.companyId||!adjustment.billingUnitId){issues.push({code:"ORPHAN_ADJUSTMENT",message:"Ajuste sem destino financeiro válido.",blocking:true});continue}
+  let group=groups.get(key);
+  if(!group){
+   group={companyId:adjustment.companyId,companyName:adjustment.companyName??currentAsset?.companyName??"Empresa",billingUnitId:adjustment.billingUnitId,billingUnitName:adjustment.billingUnitName??currentAsset?.billingUnitName??"Obra / departamento",baseCents:0,adjustmentsCents:0,totalCents:0,items:[]};
+   groups.set(key,group);
+  }
+  const effect=adjustmentEffect(adjustment.type as AdjustmentType,adjustment.amountCents,adjustment.quantity);
+  group.adjustmentsCents+=effect;group.totalCents=Math.max(0,group.totalCents+effect);
+ }
  return{analyzed:assets.length,charged,issues,groups:[...groups.values()]};
 }
