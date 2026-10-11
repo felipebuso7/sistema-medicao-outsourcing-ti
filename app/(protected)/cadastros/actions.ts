@@ -107,6 +107,31 @@ export async function saveCompanyBillingCycle(_: RegistryActionState, formData: 
   return { success: enabled ? "Novo ciclo por empresa habilitado para os próximos fechamentos." : "Política salva em planejamento; o fluxo atual permanece inalterado." };
 }
 
+export async function saveCompanyContract(_: RegistryActionState, formData: FormData): Promise<RegistryActionState> {
+  const context = await authorizedClient();
+  if (!context) return { error: "Seu perfil não permite configurar contratos." };
+  const companyId = z.string().uuid().safeParse(formData.get("companyId"));
+  const contractIdRaw = String(formData.get("contractId") ?? "").trim();
+  const contractId = contractIdRaw ? z.string().uuid().safeParse(contractIdRaw) : null;
+  const reference = String(formData.get("reference") ?? "").trim();
+  const startedAt = String(formData.get("startedAt") ?? "").trim();
+  const endsAt = String(formData.get("endsAt") ?? "").trim();
+  const contractedMonths = z.coerce.number().int().min(1).max(240).safeParse(formData.get("contractedMonths"));
+  const adjustmentIndex = z.enum(["IGPM", "IPCA", "FIXED", "NONE", "OTHER"]).safeParse(formData.get("adjustmentIndex"));
+  const adjustmentFrequencyMonths = z.coerce.number().int().min(1).max(60).safeParse(formData.get("adjustmentFrequencyMonths"));
+  const adjustmentBaseDateRaw = String(formData.get("adjustmentBaseDate") ?? "").trim();
+  const renewalNoticeMonths = z.coerce.number().int().min(1).max(12).safeParse(formData.get("renewalNoticeMonths"));
+  const notesRaw = String(formData.get("notes") ?? "").trim();
+  const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (!companyId.success || (contractId && !contractId.success) || reference.length < 2 || reference.length > 120 || !validDate(startedAt) || !validDate(endsAt) || endsAt <= startedAt || !contractedMonths.success || !adjustmentIndex.success || !adjustmentFrequencyMonths.success || !renewalNoticeMonths.success || notesRaw.length > 4000) return { error: "Revise a referência, vigência e parâmetros do contrato." };
+  if (adjustmentIndex.data !== "NONE" && !validDate(adjustmentBaseDateRaw)) return { error: "Informe a data-base quando houver reajuste contratual." };
+  const values = { company_id: companyId.data, reference, started_at: startedAt, ends_at: endsAt, contracted_months: contractedMonths.data, status: "DRAFT" as const, adjustment_index: adjustmentIndex.data, adjustment_frequency_months: adjustmentFrequencyMonths.data, adjustment_base_date: adjustmentIndex.data === "NONE" ? null : adjustmentBaseDateRaw, renewal_notice_months: renewalNoticeMonths.data, termination_rule: "PENDING_DEFINITION" as const, notes: notesRaw || null, updated_by: context.user.id };
+  const result = contractId ? await context.supabase.from("company_contracts").update(values).eq("id", contractId.data) : await context.supabase.from("company_contracts").insert({ ...values, created_by: context.user.id });
+  if (result.error) return { error: "Não foi possível salvar o contrato em planejamento. Confirme se a estrutura de contratos já foi aplicada no banco." };
+  revalidatePath("/cadastros");
+  return { success: "Contrato salvo em planejamento. Nenhum alerta, reajuste ou cálculo foi ativado." };
+}
+
 export async function setUnitBilling(formData: FormData) {
   const context = await authorizedClient(); if (!context) return;
   const id = z.string().uuid().safeParse(formData.get("id")); if (!id.success) return;
