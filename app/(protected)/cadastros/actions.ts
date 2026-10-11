@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/services/auth/get-current-user";
 import { billingContactSchema, billingUnitSchema, companySchema, mappingRuleSchema, normalizeMappingSource } from "@/validations/commercial";
 import { syncMilldeskStructure } from "@/services/commercial/sync-milldesk-structure";
+import { parseContractRecipients } from "@/features/contracts/domain/contract-recipients";
 
 export type RegistryActionState = { success?: string; error?: string };
 const checked = (formData: FormData, field: string) => formData.get(field) === "on";
@@ -121,11 +122,14 @@ export async function saveCompanyContract(_: RegistryActionState, formData: Form
   const adjustmentFrequencyMonths = z.coerce.number().int().min(1).max(60).safeParse(formData.get("adjustmentFrequencyMonths"));
   const adjustmentBaseDateRaw = String(formData.get("adjustmentBaseDate") ?? "").trim();
   const renewalNoticeMonths = z.coerce.number().int().min(1).max(12).safeParse(formData.get("renewalNoticeMonths"));
+  const notificationRecipientsRaw = String(formData.get("notificationRecipients") ?? "");
   const notesRaw = String(formData.get("notes") ?? "").trim();
   const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
   if (!companyId.success || (contractId && !contractId.success) || reference.length < 2 || reference.length > 120 || !validDate(startedAt) || !validDate(endsAt) || endsAt <= startedAt || !contractedMonths.success || !adjustmentIndex.success || !adjustmentFrequencyMonths.success || !renewalNoticeMonths.success || notesRaw.length > 4000) return { error: "Revise a referência, vigência e parâmetros do contrato." };
   if (adjustmentIndex.data !== "NONE" && !validDate(adjustmentBaseDateRaw)) return { error: "Informe a data-base quando houver reajuste contratual." };
-  const values = { company_id: companyId.data, reference, started_at: startedAt, ends_at: endsAt, contracted_months: contractedMonths.data, status: "DRAFT" as const, adjustment_index: adjustmentIndex.data, adjustment_frequency_months: adjustmentFrequencyMonths.data, adjustment_base_date: adjustmentIndex.data === "NONE" ? null : adjustmentBaseDateRaw, renewal_notice_months: renewalNoticeMonths.data, termination_rule: "PENDING_DEFINITION" as const, notes: notesRaw || null, updated_by: context.user.id };
+  let notificationRecipients: string[];
+  try { notificationRecipients = parseContractRecipients(notificationRecipientsRaw); } catch (error) { return { error: error instanceof Error ? error.message : "Revise os destinatários de alertas." }; }
+  const values = { company_id: companyId.data, reference, started_at: startedAt, ends_at: endsAt, contracted_months: contractedMonths.data, status: "DRAFT" as const, adjustment_index: adjustmentIndex.data, adjustment_frequency_months: adjustmentFrequencyMonths.data, adjustment_base_date: adjustmentIndex.data === "NONE" ? null : adjustmentBaseDateRaw, renewal_notice_months: renewalNoticeMonths.data, notification_recipients: notificationRecipients, termination_rule: "PENDING_DEFINITION" as const, notes: notesRaw || null, updated_by: context.user.id };
   const result = contractId ? await context.supabase.from("company_contracts").update(values).eq("id", contractId.data) : await context.supabase.from("company_contracts").insert({ ...values, created_by: context.user.id });
   if (result.error) return { error: "Não foi possível salvar o contrato em planejamento. Confirme se a estrutura de contratos já foi aplicada no banco." };
   revalidatePath("/cadastros");
