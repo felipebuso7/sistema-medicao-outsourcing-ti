@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, Building2, ChevronRight, CircleDollarSign, ClipboardCheck, FileSpreadsheet, LogOut, Settings, ShieldCheck } from "lucide-react";
+import { BarChart3, Boxes, Building2, ChevronRight, CircleDollarSign, ClipboardCheck, FileSpreadsheet, LogOut, Scale, Settings, ShieldCheck } from "lucide-react";
 import { logout } from "@/app/auth/actions";
 import { cn } from "@/lib/utils";
 import type { UserContext } from "@/types/auth";
@@ -13,6 +13,7 @@ const navigation = [
   { label: "Inventário", href: "/inventario", icon: Boxes },
   { label: "Cadastros", href: "/cadastros", icon: Building2 },
   { label: "Comercial", href: "/precificacao", icon: CircleDollarSign },
+  { label: "Rescisão", href: "/rescisao", icon: Scale },
   { label: "Ajustes", href: "/ajustes", icon: CircleDollarSign },
   { label: "Boletins de medição", href: "/cobrancas", icon: ClipboardCheck },
   { label: "Fiscal", href: "/fiscal", icon: FileSpreadsheet },
