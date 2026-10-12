@@ -18,6 +18,10 @@ O término do contrato da empresa é o limite de cobrança para todos os seus at
 - histórico de eventos de notificação, com idempotência;
 - simulações e itens com snapshots financeiros.
 
+## Linha do tempo da rescisão
+
+O motor de simulação já separa fatos temporais da política financeira: dias totais do contrato, dias antes da entrega do ativo, dias efetivos de uso e saldo de dias no momento da devolução. Isso impede que um ativo entregue tardiamente seja tratado como se tivesse utilizado toda a vigência. Nenhum valor de multa é calculado enquanto a fórmula e a regra de mês parcial não forem aprovadas.
+
 ## Decisões pendentes antes do cálculo entrar em operação
 
 1. Fórmula padrão da multa por rescisão e suas exceções contratuais.
