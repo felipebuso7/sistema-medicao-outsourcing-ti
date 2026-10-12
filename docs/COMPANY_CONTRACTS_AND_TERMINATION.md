@@ -23,8 +23,11 @@ O término do contrato da empresa é o limite de cobrança para todos os seus at
 1. Fórmula padrão da multa por rescisão e suas exceções contratuais.
 2. Tratamento de mês parcial: pró-rata diário, arredondamento para cima ou para baixo.
 3. Tratamento de crédito maior que o próximo BM: saldo credor, documento próprio ou compensação futura.
-4. Destinatários de alertas: administrador, comercial, financeiro e/ou responsável por empresa.
-5. Processo de aprovação que transforma uma simulação em cobrança.
+4. Processo de aprovação que transforma uma simulação em cobrança.
+
+## Destinatários de alertas
+
+Cada contrato pode guardar uma lista própria de e-mails, validada pelo sistema. A lista ainda não dispara nada: ela será usada somente depois da homologação do modelo de mensagem e da rotina diária de alertas. A ausência de destinatários bloqueia o futuro envio, em vez de enviar para alguém presumido.
 
 ## Próxima fase
 

@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 
 type Company = { id: string; name: string };
 type CompanyCycle = { company_id: string; cycle_start_day: number; scheduled_send_day: number; scheduled_send_month_offset: number; contestation_hours: number; effective_from: string | null; enabled: boolean };
-type CompanyContract = { id: string; company_id: string; reference: string; started_at: string; ends_at: string; contracted_months: number; status: "DRAFT" | "ACTIVE" | "EXPIRED" | "TERMINATED" | "SUPERSEDED"; adjustment_index: "IGPM" | "IPCA" | "FIXED" | "NONE" | "OTHER"; adjustment_frequency_months: number; adjustment_base_date: string | null; renewal_notice_months: number; termination_rule: "PENDING_DEFINITION" | "REMAINING_BALANCE" | "PERCENTAGE_OF_REMAINING" | "FIXED_PER_ASSET" | "NO_PENALTY" | "MANUAL"; notes: string | null };
+type CompanyContract = { id: string; company_id: string; reference: string; started_at: string; ends_at: string; contracted_months: number; status: "DRAFT" | "ACTIVE" | "EXPIRED" | "TERMINATED" | "SUPERSEDED"; adjustment_index: "IGPM" | "IPCA" | "FIXED" | "NONE" | "OTHER"; adjustment_frequency_months: number; adjustment_base_date: string | null; renewal_notice_months: number; notification_recipients: string[]; termination_rule: "PENDING_DEFINITION" | "REMAINING_BALANCE" | "PERCENTAGE_OF_REMAINING" | "FIXED_PER_ASSET" | "NO_PENALTY" | "MANUAL"; notes: string | null };
 type Unit = { id: string; company_id: string; name: string; billing_enabled: boolean; active: boolean };
 type Contact = { id: string; billing_unit_id: string; name: string; email: string; type: string; active: boolean; send_measurement: boolean };
 const clean = (value: unknown) => typeof value === "string" ? value.trim().slice(0, 100) : "";
@@ -30,7 +30,7 @@ export default async function RegistriesPage({ searchParams }: { searchParams: P
       supabase.from("billing_units").select("id,company_id,name,billing_enabled,active").eq("active", true).order("name"),
       supabase.from("billing_contacts").select("id,billing_unit_id,name,email,type,active,send_measurement").eq("active", true).eq("send_measurement", true).order("created_at"),
       supabase.from("company_billing_cycles").select("company_id,cycle_start_day,scheduled_send_day,scheduled_send_month_offset,contestation_hours,effective_from,enabled"),
-      supabase.from("company_contracts").select("id,company_id,reference,started_at,ends_at,contracted_months,status,adjustment_index,adjustment_frequency_months,adjustment_base_date,renewal_notice_months,termination_rule,notes").in("status", ["DRAFT", "ACTIVE"]).order("created_at", { ascending: false }),
+      supabase.from("company_contracts").select("id,company_id,reference,started_at,ends_at,contracted_months,status,adjustment_index,adjustment_frequency_months,adjustment_base_date,renewal_notice_months,notification_recipients,termination_rule,notes").in("status", ["DRAFT", "ACTIVE"]).order("created_at", { ascending: false }),
     ]);
     companies = c.data ?? []; units = u.data ?? []; contacts = r.data ?? []; companyCycles = cycles.data ?? []; companyContracts = (contracts.data ?? []) as CompanyContract[];
   }
