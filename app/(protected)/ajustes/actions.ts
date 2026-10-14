@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { competenceFromIsoDate, formatCompetence, nextCompetence } from "@/features/adjustments/domain/schedule-adjustment";
+import { competenceFromIsoDate, formatCompetence } from "@/features/adjustments/domain/schedule-adjustment";
 import { resolveCompanyBillingCycle } from "@/features/billing/domain/company-billing-cycle";
 import { decimalToCents, roundHalfUpRatio } from "@/features/billing/domain/billing-engine";
 import { selectPeriodPricing } from "@/services/billing/select-period-pricing";
@@ -12,17 +12,18 @@ import { getCurrentUser } from "@/services/auth/get-current-user";
 
 export type AdjustmentState = { success?: string; error?: string };
 const schema = z.object({
-  adjustmentDate: z.string(), assetId: z.string().uuid("Selecione um serial válido."), targetBillingUnitId: z.string().uuid("Selecione a empresa e a obra/departamento que receberão o ajuste."), type: z.enum(["DEBIT", "CREDIT", "REPLACEMENT", "EARLY_RETURN"]),
+  adjustmentDate: z.string(), billingCompetence: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Selecione uma competência válida."), assetId: z.string().uuid("Selecione um serial válido."), targetBillingUnitId: z.string().uuid("Selecione a empresa e a obra/departamento que receberão o ajuste."), type: z.enum(["DEBIT", "CREDIT", "REPLACEMENT", "EARLY_RETURN"]),
   reason: z.string().trim().min(2).max(160), description: z.string().trim().max(2_000), amount: z.string(),
 }).superRefine((value, context) => {
   try { competenceFromIsoDate(value.adjustmentDate); } catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["adjustmentDate"], message: error instanceof Error ? error.message : "Data inválida." }); }
+  try { if (value.billingCompetence < competenceFromIsoDate(value.adjustmentDate)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["billingCompetence"], message: "Selecione a competência do mês atual ou de um mês futuro." }); } catch { /* date issue is reported above */ }
   if (value.type !== "EARLY_RETURN") try { parseBrlInput(value.amount); } catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["amount"], message: error instanceof Error ? error.message : "Valor inválido." }); }
 });
 
 export async function createAdjustment(_: AdjustmentState, formData: FormData): Promise<AdjustmentState> {
   const user = await getCurrentUser();
   if (!user || !user.roles.some((role) => role === "ADMIN" || role === "TI_BILLING")) return { error: "Perfil sem permissão." };
-  const parsed = schema.safeParse({ adjustmentDate: formData.get("adjustmentDate"), assetId: formData.get("assetId"), targetBillingUnitId: formData.get("targetBillingUnitId"), type: formData.get("type"), reason: formData.get("reason"), description: formData.get("description") ?? "", amount: formData.get("amount") });
+  const parsed = schema.safeParse({ adjustmentDate: formData.get("adjustmentDate"), billingCompetence: formData.get("billingCompetence"), assetId: formData.get("assetId"), targetBillingUnitId: formData.get("targetBillingUnitId"), type: formData.get("type"), reason: formData.get("reason"), description: formData.get("description") ?? "", amount: formData.get("amount") });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   const data = parsed.data;
   const supabase = await createClient();
@@ -33,15 +34,14 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
   const target = targetResult.data;
   if (targetResult.error || !target) return { error: "A empresa e obra/departamento de destino não foram localizadas." };
 
-  // The chosen department is the financial destination. When the company has
-  // an individual cycle, the adjustment follows that cycle — never the asset's
-  // current Milldesk location and never the legacy global competence.
+  // The operator chooses the financial competence. For companies with an
+  // individual cycle, the selected month resolves to that company's window.
   const cycleResult = await supabase.from("company_billing_cycles").select("cycle_start_day,scheduled_send_day,scheduled_send_month_offset,contestation_hours,effective_from,enabled").eq("company_id", target.company_id).maybeSingle();
   if (cycleResult.error) return { error: "Não foi possível verificar o ciclo de faturamento da empresa." };
   const cycle = cycleResult.data?.enabled ? cycleResult.data : null;
-  const companyWindow = cycle ? resolveCompanyBillingCycle(data.adjustmentDate, { cycleStartDay: cycle.cycle_start_day, scheduledSendDay: cycle.scheduled_send_day, scheduledSendMonthOffset: cycle.scheduled_send_month_offset as 0 | 1, contestationHours: cycle.contestation_hours }) : null;
+  const companyWindow = cycle ? resolveCompanyBillingCycle(`${data.billingCompetence}-01`, { cycleStartDay: cycle.cycle_start_day, scheduledSendDay: cycle.scheduled_send_day, scheduledSendMonthOffset: cycle.scheduled_send_month_offset as 0 | 1, contestationHours: cycle.contestation_hours }) : null;
   if (cycle?.effective_from && companyWindow && companyWindow.startDate < cycle.effective_from) return { error: "O ciclo individual desta empresa ainda não está vigente para a data do ajuste." };
-  const competence = companyWindow ? `${companyWindow.endDate.slice(0, 7)}` : data.type === "EARLY_RETURN" ? competenceFromIsoDate(data.adjustmentDate) : nextCompetence(competenceFromIsoDate(data.adjustmentDate));
+  const competence = companyWindow ? `${companyWindow.endDate.slice(0, 7)}` : data.billingCompetence;
   const [year, month] = competence.split("-").map(Number);
   let periodQuery = supabase.from("billing_periods").select("id,status,start_date,end_date");
   periodQuery = companyWindow ? periodQuery.eq("company_id", target.company_id).eq("start_date", companyWindow.startDate).eq("end_date", companyWindow.endDate) : periodQuery.is("company_id", null).eq("reference_year", year).eq("reference_month", month);
