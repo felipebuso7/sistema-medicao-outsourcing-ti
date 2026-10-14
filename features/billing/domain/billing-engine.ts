@@ -65,8 +65,10 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
   const earlyReturns = input.adjustments.filter((item) => item.type === "EARLY_RETURN");
   if (replacements.length > 1) throw new Error("Mais de um ajuste substitutivo para o mesmo ativo e competência.");
   if (earlyReturns.length > 1) throw new Error("Mais de uma devolução antecipada para o mesmo ativo e competência.");
+  const replacementAmountCents = replacements[0] ? replacements[0].amountCents * replacements[0].quantity : null;
+  const isReplacement = replacementAmountCents !== null;
   let recurring = proportionalBaseAmountCents;
-  if (replacements[0]) recurring = replacements[0].amountCents * replacements[0].quantity;
+  if (replacementAmountCents !== null) recurring = replacementAmountCents;
   let debits = 0;
   let credits = 0;
   let discounts = 0;
@@ -85,10 +87,13 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
   const finalAmountCents = afterCredits - effectiveDiscounts;
   const cappedCreditCents = credits + discounts - effectiveCredits - effectiveDiscounts;
   return {
-    baseMonthlyPriceCents: input.pricingRule.monthlyPriceCents, billableStartDate, billableEndDate: input.period.endDate,
-    totalDaysInPeriod, billableDays, proportionalBaseAmountCents, adjustmentsTotalCents: finalAmountCents - proportionalBaseAmountCents,
-    finalAmountCents, cappedCreditCents, debitsAmountCents: debits + Math.max(0, recurring - proportionalBaseAmountCents),
-    creditsAmountCents: effectiveCredits + Math.max(0, proportionalBaseAmountCents - recurring), discountAmountCents: effectiveDiscounts,
+    // A replacement is not rent plus a surcharge. Its full value must remain
+    // visibly in the "Ajustes" column so the client can reconcile it with
+    // the theft/loss record without a hidden rental component.
+    baseMonthlyPriceCents: isReplacement ? 0 : input.pricingRule.monthlyPriceCents, billableStartDate, billableEndDate: input.period.endDate,
+    totalDaysInPeriod, billableDays, proportionalBaseAmountCents: isReplacement ? 0 : proportionalBaseAmountCents, adjustmentsTotalCents: finalAmountCents - (isReplacement ? 0 : proportionalBaseAmountCents),
+    finalAmountCents, cappedCreditCents, debitsAmountCents: debits + (isReplacement ? recurring : 0),
+    creditsAmountCents: effectiveCredits, discountAmountCents: effectiveDiscounts,
     calculationReason: earlyReturns[0]
       ? `Devolução antecipada em ${earlyReturns[0].effectiveDate?.split("-").reverse().join("/") ?? "data informada"}: cobrança limitada ao período efetivamente utilizado.`
       : delivered <= periodStart ? "Entrega anterior ou no primeiro dia: mês integral." : `Entrega durante a competência: ${billableDays} de ${totalDaysInPeriod} dias.`,
