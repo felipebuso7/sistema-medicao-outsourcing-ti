@@ -30,6 +30,12 @@ describe("prévia mensal por departamento", () => {
   it("não mede entrega posterior à competência", () => {
     expect(buildBillingPreview({ ...input, assets: [{ ...asset, deliveredAt: "2026-09-01" }] })).toMatchObject({ charged: 0, issues: [], groups: [] });
   });
+  it("mantém apenas os dias utilizados na competência da devolução e interrompe as posteriores", () => {
+    const returnAdjustment = { id: "return", type: "EARLY_RETURN" as const, reason: "Devolução", description: "Devolução", effectiveDate: "2026-08-11", amountCents: 12839, quantity: 1, scope: "ASSET" as const, assetId: "asset", companyId: "company", billingUnitId: "unit" };
+    const current = buildBillingPreview({ ...input, assets: [{ ...asset, deliveredAt: "2026-08-01" }], adjustments: [returnAdjustment] });
+    expect(current.groups[0].items[0].charge.finalAmountCents).toBe(7061);
+    expect(buildBillingPreview({ ...input, assets: [{ ...asset, billingEndsAt: "2026-08-11" }], period: { startDate: "2026-09-01", endDate: "2026-09-30" } }).charged).toBe(0);
+  });
   it("lança ajuste de ativo no departamento financeiro selecionado, mesmo após a movimentação do ativo", () => {
     const result = buildBillingPreview({ ...input, assets: [
       { ...asset, id: "moved", companyId: "new-company", companyName: "Gintegral", billingUnitId: "sesmt", billingUnitName: "SESMT" },

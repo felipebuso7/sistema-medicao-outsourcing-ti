@@ -33,22 +33,29 @@ export async function loadBillingPreview(client: SupabaseClient, selector: Billi
     : periodQuery.eq("id", selector.periodId);
   const period = await periodQuery.maybeSingle();
   if (period.error) throw period.error; if (!period.data) return null;
-  const [assetRows, rulesResult, adjustmentsResult, contactsResult, destinationResult] = await Promise.all([
+  const [assetRows, rulesResult, adjustmentsResult, earlyReturnsResult, contactsResult, destinationResult] = await Promise.all([
     loadAllAssets(client, period.data.company_id),
     client.from("pricing_rules").select("id,asset_type_id,billing_enabled,monthly_price,effective_from,effective_to").lte("effective_from", period.data.end_date).or(`effective_to.is.null,effective_to.gte.${period.data.start_date}`),
-    client.from("billing_adjustments").select("id,type,reason,amount,quantity,description,scope,asset_id,company_id,billing_unit_id").eq("billing_period_id", period.data.id).eq("status", "APPROVED"),
+    client.from("billing_adjustments").select("id,type,reason,amount,quantity,description,effective_date,scope,asset_id,company_id,billing_unit_id").eq("billing_period_id", period.data.id).eq("status", "APPROVED"),
+    client.from("billing_adjustments").select("asset_id,effective_date").eq("type", "EARLY_RETURN").in("status", ["APPROVED", "CONSUMED"]).not("asset_id", "is", null),
     client.from("billing_contacts").select("id,billing_unit_id,name,email,type").eq("active", true).eq("send_measurement", true),
     (() => { let query = client.from("billing_units").select("id,company_id,name,companies(name)"); if (period.data.company_id) query = query.eq("company_id", period.data.company_id); return query; })(),
   ]);
-  if (rulesResult.error) throw rulesResult.error; if (adjustmentsResult.error) throw adjustmentsResult.error; if (contactsResult.error) throw contactsResult.error; if (destinationResult.error) throw destinationResult.error;
+  if (rulesResult.error) throw rulesResult.error; if (adjustmentsResult.error) throw adjustmentsResult.error; if (earlyReturnsResult.error) throw earlyReturnsResult.error; if (contactsResult.error) throw contactsResult.error; if (destinationResult.error) throw destinationResult.error;
+  const billingEndByAsset = new Map<string, string>();
+  for (const row of earlyReturnsResult.data ?? []) {
+    if (!row.asset_id || !row.effective_date) continue;
+    const prior = billingEndByAsset.get(row.asset_id);
+    if (!prior || row.effective_date < prior) billingEndByAsset.set(row.asset_id, row.effective_date);
+  }
   const relation = <T>(value: unknown): T | undefined => Array.isArray(value) ? value[0] as T : value as T | undefined;
   const assets = assetRows.map(row => {
     const company = relation<{ name: string; billing_enabled: boolean; active: boolean }>(row.companies); const unit = relation<{ name: string; billing_enabled: boolean; active: boolean }>(row.billing_units); const assetType = relation<{ display_name: string }>(row.asset_types);
-    return { id: row.id, externalAssetId: row.external_asset_id, enabled: Boolean(row.enabled), hostname: row.hostname, serial: row.serial, employeeName: row.employee_name, deliveredAt: normalizeBillingDeliveryDate(typeof row.delivered_at === "string" ? row.delivered_at : null), companyId: row.company_id, companyName: company?.name ?? null, companyBillingEnabled: Boolean(company?.billing_enabled && company.active), billingUnitId: row.billing_unit_id, billingUnitName: unit?.name ?? null, billingUnitBillingEnabled: Boolean(unit?.billing_enabled && unit.active), assetTypeId: row.asset_type_id, assetTypeName: assetType?.display_name ?? "Tipo", manufacturer: row.manufacturer, model: row.model, patrimony: row.patrimony } as PreviewAsset;
+    return { id: row.id, externalAssetId: row.external_asset_id, enabled: Boolean(row.enabled), hostname: row.hostname, serial: row.serial, employeeName: row.employee_name, deliveredAt: normalizeBillingDeliveryDate(typeof row.delivered_at === "string" ? row.delivered_at : null), billingEndsAt: billingEndByAsset.get(String(row.id)) ?? null, companyId: row.company_id, companyName: company?.name ?? null, companyBillingEnabled: Boolean(company?.billing_enabled && company.active), billingUnitId: row.billing_unit_id, billingUnitName: unit?.name ?? null, billingUnitBillingEnabled: Boolean(unit?.billing_enabled && unit.active), assetTypeId: row.asset_type_id, assetTypeName: assetType?.display_name ?? "Tipo", manufacturer: row.manufacturer, model: row.model, patrimony: row.patrimony } as PreviewAsset;
   });
   const rules = selectPeriodPricing((rulesResult.data ?? []).map(row => ({ id: row.id, assetTypeId: row.asset_type_id, billingEnabled: row.billing_enabled, monthlyPriceCents: row.monthly_price ? decimalToCents(row.monthly_price) : 0, effectiveFrom: row.effective_from, effectiveTo: row.effective_to })), period.data.start_date, period.data.end_date);
   const destinations = new Map((destinationResult.data ?? []).map(row => { const company = relation<{ name: string }>(row.companies); return [row.id, { companyName: company?.name ?? null, billingUnitName: row.name }]; }));
-  const approved = (adjustmentsResult.data ?? []).map(row => { const destination = row.billing_unit_id ? destinations.get(row.billing_unit_id) : undefined; return { id: row.id, type: row.type, reason: row.reason, amountCents: decimalToCents(row.amount), quantity: row.quantity, description: row.description, scope: row.scope, assetId: row.asset_id, companyId: row.company_id, billingUnitId: row.billing_unit_id, companyName: destination?.companyName, billingUnitName: destination?.billingUnitName }; }) as PreviewAdjustment[];
+  const approved = (adjustmentsResult.data ?? []).map(row => { const destination = row.billing_unit_id ? destinations.get(row.billing_unit_id) : undefined; return { id: row.id, type: row.type, reason: row.reason, amountCents: decimalToCents(row.amount), quantity: row.quantity, description: row.description, effectiveDate: row.effective_date, scope: row.scope, assetId: row.asset_id, companyId: row.company_id, billingUnitId: row.billing_unit_id, companyName: destination?.companyName, billingUnitName: destination?.billingUnitName }; }) as PreviewAdjustment[];
   const retainedIds = new Set(retainedAdjustments.map(item => item.id));
   const assetDestination = new Map(assets.map(asset => [asset.id, `${asset.companyId}:${asset.billingUnitId}`]));
   const adjustments = [...retainedAdjustments, ...approved.filter(item => !retainedIds.has(item.id))].map(adjustment => {

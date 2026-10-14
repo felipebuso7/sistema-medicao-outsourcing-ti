@@ -2,7 +2,7 @@ import { adjustmentEffect, type AdjustmentType } from "../../features/adjustment
 import { calculateAssetCharge, type BillingAdjustmentInput, type BillingPeriod } from "../../features/billing/domain/billing-engine";
 import { normalizeBillingDeliveryDate } from "../../features/billing/domain/delivery-date";
 
-export type PreviewAsset = { id:string;enabled:boolean;externalAssetId?:string|null;hostname:string|null;serial:string|null;employeeName:string|null;deliveredAt:string|null;companyId:string|null;companyName:string|null;companyBillingEnabled?:boolean;billingUnitId:string|null;billingUnitName:string|null;billingUnitBillingEnabled?:boolean;assetTypeId:string;assetTypeName?:string;manufacturer?:string|null;model?:string|null;patrimony?:string|null };
+export type PreviewAsset = { id:string;enabled:boolean;externalAssetId?:string|null;hostname:string|null;serial:string|null;employeeName:string|null;deliveredAt:string|null;billingEndsAt?:string|null;companyId:string|null;companyName:string|null;companyBillingEnabled?:boolean;billingUnitId:string|null;billingUnitName:string|null;billingUnitBillingEnabled?:boolean;assetTypeId:string;assetTypeName?:string;manufacturer?:string|null;model?:string|null;patrimony?:string|null };
 export type PreviewRule = {id:string;assetTypeId:string;billingEnabled:boolean;monthlyPriceCents:number;pricingIssue?:string};
 export type PreviewAdjustment = BillingAdjustmentInput & {reason?:string;scope:"ASSET"|"BILLING_UNIT"|"BILLING";assetId:string|null;companyId:string|null;billingUnitId:string|null;companyName?:string|null;billingUnitName?:string|null};
 export type PreviewIssue={code:string;message:string;assetId?:string;blocking:boolean};
@@ -40,7 +40,7 @@ export function buildBillingPreview(input:{period:BillingPeriod;assets:PreviewAs
   // not to the asset's current department.
   const adjustments=input.adjustments.filter(a=>a.scope==="ASSET"&&a.assetId===asset.id&&a.companyId===asset.companyId&&a.billingUnitId===asset.billingUnitId);
   try{
-   const charge=calculateAssetCharge({asset:{id:billableAsset.id,enabled:billableAsset.enabled,deliveredAt:billableAsset.deliveredAt!},period:input.period,pricingRule:{id:rule.id,billingEnabled:rule.billingEnabled,monthlyPriceCents:rule.monthlyPriceCents},adjustments});
+   const charge=calculateAssetCharge({asset:{id:billableAsset.id,enabled:billableAsset.enabled,deliveredAt:billableAsset.deliveredAt!,billingEndsAt:billableAsset.billingEndsAt},period:input.period,pricingRule:{id:rule.id,billingEnabled:rule.billingEnabled,monthlyPriceCents:rule.monthlyPriceCents},adjustments});
    if(!charge)continue;
    const key=`${asset.companyId}:${asset.billingUnitId}`;let group=groups.get(key);
    if(!group){group={companyId:asset.companyId,companyName:asset.companyName??"Empresa",billingUnitId:asset.billingUnitId,billingUnitName:asset.billingUnitName??"Unidade",baseCents:0,adjustmentsCents:0,totalCents:0,items:[]};groups.set(key,group)}

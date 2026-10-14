@@ -1,9 +1,9 @@
 import type { AdjustmentType } from "@/features/adjustments/domain/adjustments";
 
 export type BillingPeriod = { startDate: string; endDate: string };
-export type BillingAdjustmentInput = { id: string; type: AdjustmentType; amountCents: number; quantity: number; description: string };
+export type BillingAdjustmentInput = { id: string; type: AdjustmentType; amountCents: number; quantity: number; description: string; effectiveDate?: string | null };
 export type AssetChargeInput = {
-  asset: { id: string; enabled: boolean; deliveredAt: string | null };
+  asset: { id: string; enabled: boolean; deliveredAt: string | null; billingEndsAt?: string | null };
   period: BillingPeriod;
   pricingRule: { id: string; billingEnabled: boolean; monthlyPriceCents: number };
   adjustments: BillingAdjustmentInput[];
@@ -53,6 +53,8 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
   const delivered = parseIsoDate(input.asset.deliveredAt);
   if (periodEnd < periodStart) throw new Error("Competência inválida.");
   if (delivered > periodEnd) return null;
+  const billingEndsAt = input.asset.billingEndsAt ? parseIsoDate(input.asset.billingEndsAt) : null;
+  if (billingEndsAt !== null && billingEndsAt < periodStart) return null;
   if (!Number.isSafeInteger(input.pricingRule.monthlyPriceCents) || input.pricingRule.monthlyPriceCents <= 0) throw new Error("Preço mensal inválido.");
 
   const billableStartDate = delivered <= periodStart ? input.period.startDate : input.asset.deliveredAt;
@@ -60,7 +62,9 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
   const billableDays = daysInclusive(billableStartDate, input.period.endDate);
   const proportionalBaseAmountCents = roundHalfUpRatio(input.pricingRule.monthlyPriceCents, billableDays, totalDaysInPeriod);
   const replacements = input.adjustments.filter((item) => item.type === "REPLACEMENT" || item.type === "PROPORTIONAL_OVERRIDE");
+  const earlyReturns = input.adjustments.filter((item) => item.type === "EARLY_RETURN");
   if (replacements.length > 1) throw new Error("Mais de um ajuste substitutivo para o mesmo ativo e competência.");
+  if (earlyReturns.length > 1) throw new Error("Mais de uma devolução antecipada para o mesmo ativo e competência.");
   let recurring = proportionalBaseAmountCents;
   if (replacements[0]) recurring = replacements[0].amountCents * replacements[0].quantity;
   let debits = 0;
@@ -70,7 +74,7 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
     if (!Number.isSafeInteger(adjustment.amountCents) || adjustment.amountCents <= 0 || !Number.isInteger(adjustment.quantity) || adjustment.quantity <= 0) throw new Error("Ajuste financeiro inválido.");
     if (adjustment.type === "REPLACEMENT" || adjustment.type === "PROPORTIONAL_OVERRIDE") continue;
     const amount = adjustment.amountCents * adjustment.quantity;
-    if (adjustment.type === "CREDIT") credits += amount;
+    if (adjustment.type === "CREDIT" || adjustment.type === "EARLY_RETURN") credits += amount;
     else if (adjustment.type === "DISCOUNT") discounts += amount;
     else debits += amount;
   }
@@ -85,7 +89,9 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
     totalDaysInPeriod, billableDays, proportionalBaseAmountCents, adjustmentsTotalCents: finalAmountCents - proportionalBaseAmountCents,
     finalAmountCents, cappedCreditCents, debitsAmountCents: debits + Math.max(0, recurring - proportionalBaseAmountCents),
     creditsAmountCents: effectiveCredits + Math.max(0, proportionalBaseAmountCents - recurring), discountAmountCents: effectiveDiscounts,
-    calculationReason: delivered <= periodStart ? "Entrega anterior ou no primeiro dia: mês integral." : `Entrega durante a competência: ${billableDays} de ${totalDaysInPeriod} dias.`,
+    calculationReason: earlyReturns[0]
+      ? `Devolução antecipada em ${earlyReturns[0].effectiveDate?.split("-").reverse().join("/") ?? "data informada"}: cobrança limitada ao período efetivamente utilizado.`
+      : delivered <= periodStart ? "Entrega anterior ou no primeiro dia: mês integral." : `Entrega durante a competência: ${billableDays} de ${totalDaysInPeriod} dias.`,
     calculationVersion: "billing-engine-v1",
   };
 }
