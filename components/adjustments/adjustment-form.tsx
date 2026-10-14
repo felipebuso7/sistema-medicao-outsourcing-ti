@@ -27,6 +27,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
   const [matches, setMatches] = useState<AdjustmentAsset[]>([]);
   const [searching, setSearching] = useState(false);
   const [targetSelection, setTargetSelection] = useState<{ assetId: string; billingUnitId: string } | null>(null);
+  const [type, setType] = useState("DEBIT");
   useEffect(() => {
     const query = serial.trim();
     if (query.length < 2 || (selected && (selected.serial === query || selected.hostname === query))) return;
@@ -64,13 +65,13 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
     {selected ? <label className="grid gap-1 text-xs font-bold text-slate-600">Empresa e obra/departamento que receberão o ajuste<select className={field} name="targetBillingUnitId" value={targetBillingUnitId} onChange={(event) => setTargetSelection({ assetId: selected.id, billingUnitId: event.target.value })} required><option value="">Selecione o destino financeiro</option>{targets.map((target) => <option key={target.id} value={target.id}>{target.companyName} · {target.billingUnitName}{!target.active ? " · obra encerrada" : !target.billingEnabled ? " · sem cobrança recorrente" : ""}</option>)}</select><span className="font-normal text-slate-500">Destino selecionado: {selectedTarget ? `${selectedTarget.companyName} · ${selectedTarget.billingUnitName}` : "selecione uma obra/departamento"}. Ajustes em obras sem cobrança recorrente serão tratados em BM próprio, sem reativar os ativos.</span></label> : null}
 
     <div className="grid gap-4 md:grid-cols-3">
-      <label className="grid gap-1 text-xs font-bold text-slate-600">Lançamento<select className={field} name="type" defaultValue="DEBIT"><option value="DEBIT">Débito / cobrança extra</option><option value="CREDIT">Crédito / abatimento</option></select></label>
-      <label className="grid gap-1 text-xs font-bold text-slate-600">Valor<input className={field} name="amount" required inputMode="decimal" placeholder="Ex.: 199,00"/></label>
+      <label className="grid gap-1 text-xs font-bold text-slate-600">Tratamento financeiro<select className={field} name="type" value={type} onChange={(event) => setType(event.target.value)}><option value="DEBIT">Débito — soma à locação (reparo, avaria)</option><option value="CREDIT">Crédito — abatimento da locação</option><option value="REPLACEMENT">Roubo/perda — cobra somente a reposição</option><option value="EARLY_RETURN">Devolução antecipada — pró-rata automático</option></select></label>
+      {type === "EARLY_RETURN" ? <><input type="hidden" name="amount" value="1"/><div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs text-sky-900 md:col-span-2"><strong className="block">Valor calculado automaticamente</strong>O sistema creditará os dias não utilizados a partir da data de devolução e interromperá a cobrança nas próximas competências.</div></> : <label className="grid gap-1 text-xs font-bold text-slate-600">Valor<input className={field} name="amount" required inputMode="decimal" placeholder="Ex.: 199,00"/></label>}
       <label className="grid gap-1 text-xs font-bold text-slate-600">Motivo<input className={field} name="reason" required minLength={2} maxLength={160} placeholder="Ex.: avaria ou abatimento"/></label>
       <label className="grid gap-1 text-xs font-bold text-slate-600 md:col-span-3">Observação adicional (opcional)<textarea className={field} name="description" placeholder="Detalhes e evidências do lançamento" rows={2}/></label>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-      <p className="text-xs text-slate-500">O ajuste será aprovado e contabilizado automaticamente no próximo BM disponível do destino financeiro selecionado.</p>
+      <p className="text-xs text-slate-500">Reparo soma à locação. Roubo/perda substitui a locação pelo valor de reposição. A devolução antecipada usa esta data como data efetiva de retorno.</p>
       <div className="flex items-center gap-3">{state.error ? <p role="alert" className="text-sm text-red-700">{state.error}</p> : state.success ? <p role="status" className="text-sm text-emerald-700">{state.success}</p> : null}<button disabled={pending || !selected || !selectedTarget} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#ef762f] px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{pending ? <LoaderCircle className="h-4 w-4 animate-spin"/> : null}Salvar ajuste</button></div>
     </div>
   </form>;

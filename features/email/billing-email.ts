@@ -23,6 +23,7 @@ function adjustmentLabel(type: string) {
   if (type === "DEBIT") return "Débito";
   if (type === "DAMAGE") return "Avaria";
   if (type === "REPLACEMENT") return "Substituição";
+  if (type === "EARLY_RETURN") return "Devolução antecipada";
   if (type === "PROPORTIONAL_OVERRIDE") return "Ajuste proporcional";
   return "Ajuste";
 }

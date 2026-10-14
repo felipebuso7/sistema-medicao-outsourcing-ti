@@ -242,4 +242,4 @@ function drawAmount(page: PDFPage, value: number, left: number, right: number, y
 }
 function dateBr(value: string) { const [y, m, d] = value.split("-"); return y && m && d ? `${d}/${m}/${y}` : value; }
 function fit(value: string, max: number) { return value.length <= max ? value : `${value.slice(0, Math.max(1, max - 3))}...`; }
-function adjustmentTypeLabel(type: string) { return ({ CREDIT: "Crédito", DISCOUNT: "Desconto", DEBIT: "Débito", DAMAGE: "Avaria", REPLACEMENT: "Substituição", PROPORTIONAL_OVERRIDE: "Ajuste proporcional" } as Record<string, string>)[type] ?? "Ajuste"; }
+function adjustmentTypeLabel(type: string) { return ({ CREDIT: "Crédito", DISCOUNT: "Desconto", DEBIT: "Débito", DAMAGE: "Avaria", REPLACEMENT: "Roubo / reposição", EARLY_RETURN: "Devolução antecipada", PROPORTIONAL_OVERRIDE: "Ajuste proporcional" } as Record<string, string>)[type] ?? "Ajuste"; }
