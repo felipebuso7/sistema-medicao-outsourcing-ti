@@ -169,7 +169,7 @@ export async function testGoogleSheetsConnection(_: AdminState): Promise<AdminSt
   try {
     await googleAccessToken();
     await createAdminClient().from("audit_logs").insert({ user_id: actor.id, action: "GOOGLE_WORKSPACE_CONNECTION_TESTED", entity_type: "google_oauth_connections" });
-    return { success: "Conexão Google ativa: o token foi renovado com sucesso. O próximo envio criará e compartilhará a planilha com os destinatários do BM." };
+    return { success: "Conexão Google ativa: o token foi renovado com sucesso. O próximo envio criará a planilha privada do BM na conta conectada." };
   } catch (error) {
     return { error: googleSheetDeliveryMessage(error) };
   }

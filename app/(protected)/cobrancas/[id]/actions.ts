@@ -39,7 +39,6 @@ const sendSchema=z.object({id:z.string().uuid(),idempotencyKey:z.string().uuid()
 const addresses=(value:string)=>value.split(/[,;\n]/).map(item=>item.trim().toLowerCase()).filter(Boolean);
 const scheduleSchema=sendSchema.extend({scheduledDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)});
 function parseBrazilSchedule(value:string){return new Date(`${value}T09:00:00-03:00`);}
-function withGoogleSheetLink(body:string,url:string){const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*(?:Atenciosamente,\s*\n)?(?:gestão de outsourcing\s*\|\s*servicia)\s*$/i,"").trimEnd()+`\n\n${link}`;}
 
 async function scheduleBillingEmailOrThrow(formData:FormData){
   const user=await authorized();if(!user)throw new Error("Perfil sem permissão para agendar o BM.");
@@ -59,12 +58,11 @@ async function sendBillingEmailOrThrow(formData:FormData){
   const to=addresses(parsed.data.to),cc=addresses(parsed.data.cc),bcc=addresses(parsed.data.bcc);const all=[...to,...cc,...bcc];if(!to.length||all.some(value=>!z.string().email().safeParse(value).success))throw new Error("Há um endereço de e-mail inválido.");
   const admin=createAdminClient();const[{data:billing},{data:document},{data:priorLog}]=await Promise.all([admin.from("billings").select("billing_number,status,is_active_version").eq("id",parsed.data.id).maybeSingle(),admin.from("billing_documents").select("id,storage_path").eq("billing_id",parsed.data.id).eq("is_current",true).maybeSingle(),admin.from("email_logs").select("id,billing_id,status").eq("idempotency_key",parsed.data.idempotencyKey).maybeSingle()]);if(priorLog){if(priorLog.billing_id!==parsed.data.id)throw new Error("Chave de envio já utilizada.");revalidatePath(`/cobrancas/${parsed.data.id}`);return;}if(!billing||billing.status!=="READY"||!billing.is_active_version)throw new Error("Este BM já foi enviado, está em correção ou não está pronto para envio.");if(!document)throw new Error("Gere o PDF antes do envio.");
   const downloaded=await admin.storage.from("billing-documents").download(document.storage_path);if(downloaded.error||!downloaded.data)throw new Error("Não foi possível carregar o PDF.");const content=new Uint8Array(await downloaded.data.arrayBuffer());
-  let sheetUrl:string|undefined;
   if(await isGoogleSheetsDeliveryReady()){
-    try{sheetUrl=(await createOrGetBillingGoogleSheet({billingId:parsed.data.id,actorId:user.id,recipients:[...to,...cc]})).url;}
+    try{await createOrGetBillingGoogleSheet({billingId:parsed.data.id,actorId:user.id});}
     catch(error){console.error("Falha ao criar planilha Google do BM",{billingId:parsed.data.id,detail:error instanceof Error?error.message:"Falha desconhecida"});throw new Error(googleSheetDeliveryMessage(error));}
   }
-  const body=sheetUrl?withGoogleSheetLink(parsed.data.body,sheetUrl):parsed.data.body;
+  const body=parsed.data.body;
   let result: EmailResult;
   try{
     result=await getEmailProvider().send({to,cc,bcc,subject:parsed.data.subject,text:body,attachments:[{filename:`${billing.billing_number}.pdf`,content,contentType:"application/pdf"}],idempotencyKey:parsed.data.idempotencyKey});

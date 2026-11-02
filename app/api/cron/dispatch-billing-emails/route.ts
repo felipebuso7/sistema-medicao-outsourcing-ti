@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 
 type Schedule = { id:string; billing_id:string; scheduled_by:string; to_addresses:string[]; cc_addresses:string[]; bcc_addresses:string[]; subject:string; body_snapshot:string; document_id:string; idempotency_key:string; attempt_count:number; billing_documents:{storage_path:string}|{storage_path:string}[]|null; };
 const documentPath=(value:Schedule["billing_documents"])=>Array.isArray(value)?value[0]?.storage_path:value?.storage_path;
-const withGoogleSheetLink=(body:string,url:string)=>{const link=`Link da planilha: ${url}`;return body.includes(link)?body:body.replace(/\n*(?:Atenciosamente,\s*\n)?(?:gestão de outsourcing\s*\|\s*servicia)\s*$/i,"").trimEnd()+`\n\n${link}`;};
 
 export async function GET(request:NextRequest){
   const secret=process.env.CRON_SECRET;
@@ -30,12 +29,7 @@ export async function GET(request:NextRequest){
       const content=new Uint8Array(await downloaded.data.arrayBuffer());
       let body=schedule.body_snapshot;
       if(await isGoogleSheetsDeliveryReady()){
-        const sheet=await createOrGetBillingGoogleSheet({billingId:schedule.billing_id,actorId:schedule.scheduled_by,recipients:[...schedule.to_addresses,...(schedule.cc_addresses??[]),...(schedule.bcc_addresses??[])]});
-        body=withGoogleSheetLink(body,sheet.url);
-      }
-      if(body!==schedule.body_snapshot){
-        const update=await admin.from("billing_email_schedules").update({body_snapshot:body}).eq("id",schedule.id).eq("status","PROCESSING");
-        if(update.error)throw new Error("Não foi possível registrar o link da planilha no agendamento.");
+        await createOrGetBillingGoogleSheet({billingId:schedule.billing_id,actorId:schedule.scheduled_by});
       }
       const result=await getEmailProvider().send({to:schedule.to_addresses,cc:schedule.cc_addresses??[],bcc:schedule.bcc_addresses??[],subject:schedule.subject,text:body,attachments:[{filename:`${schedule.billing_id}.pdf`,content,contentType:"application/pdf"}],idempotencyKey:schedule.idempotency_key});
       if(result.provider==="dry-run")throw new Error("O ambiente de produção está em modo de simulação.");

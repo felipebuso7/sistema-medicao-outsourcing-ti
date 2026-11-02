@@ -74,29 +74,38 @@ export async function shareGoogleReadOnly(spreadsheetId:string,token:string,reci
   }
 }
 
+async function billingDetailSheetId(spreadsheetId: string, token: string) {
+  const metadata = await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties(sheetId,title,sheetType)`, token);
+  const sheets = (metadata.sheets as Array<{ properties?: { sheetId?: number; title?: string; sheetType?: string } }> | undefined) ?? [];
+  const detail = sheets.find((sheet) => sheet.properties?.title === "Detalhamento" && sheet.properties.sheetType === "GRID");
+  if (detail?.properties?.sheetId === undefined) throw googleError("GOOGLE", "A planilha do BM foi criada sem uma aba de detalhamento compatível para formatação.");
+  return detail.properties.sheetId;
+}
+
 async function formatBillingGoogleSheet(spreadsheetId: string, token: string, rowCount: number) {
   if (rowCount < 3) throw new Error("A planilha do BM não possui linhas suficientes para formatação.");
+  const sheetId = await billingDetailSheetId(spreadsheetId, token);
   const lastRowIndex = rowCount - 1;
   const requests = [
-    { unmergeCells: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 } } },
-    { mergeCells: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, mergeType: "MERGE_ALL" } },
-    { repeatCell: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { textFormat: { fontFamily: "Poppins" } } }, fields: "userEnteredFormat.textFormat.fontFamily" } },
-    { repeatCell: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .2, green: .2, blue: .2 }, horizontalAlignment: "CENTER", textFormat: { fontFamily: "Poppins", bold: true, fontSize: 14, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,horizontalAlignment,textFormat)" } },
-    { repeatCell: { range: { sheetId: 0, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .9, green: .9, blue: .9 }, textFormat: { fontFamily: "Poppins", bold: true, foregroundColor: { red: .12, green: .12, blue: .12 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
-    { repeatCell: { range: { sheetId: 0, startRowIndex: lastRowIndex, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .82, green: .82, blue: .82 }, textFormat: { fontFamily: "Poppins", bold: true, foregroundColor: { red: .12, green: .12, blue: .12 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
-    { repeatCell: { range: { sheetId: 0, startRowIndex: 2, endRowIndex: rowCount, startColumnIndex: 10, endColumnIndex: 12 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "R$ #,##0.00" } } }, fields: "userEnteredFormat.numberFormat" } },
-    { repeatCell: { range: { sheetId: 0, startRowIndex: 2, endRowIndex: rowCount, startColumnIndex: 12, endColumnIndex: 13 }, cell: { userEnteredFormat: { numberFormat: { type: "DATE", pattern: "dd/MM/yyyy" } } }, fields: "userEnteredFormat.numberFormat" } },
-    { repeatCell: { range: { sheetId: 0, startRowIndex: 2, endRowIndex: rowCount, startColumnIndex: 15, endColumnIndex: 16 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "R$ #,##0.00" } } }, fields: "userEnteredFormat.numberFormat" } },
-    { updateBorders: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: 16 }, top: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, bottom: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, left: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, right: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, innerHorizontal: { style: "SOLID", color: { red: .72, green: .72, blue: .72 } }, innerVertical: { style: "SOLID", color: { red: .72, green: .72, blue: .72 } } } },
-    { autoResizeDimensions: { dimensions: { sheetId: 0, dimension: "COLUMNS", startIndex: 0, endIndex: 16 } } },
-    { updateSheetProperties: { properties: { sheetId: 0, gridProperties: { frozenRowCount: 2 } }, fields: "gridProperties.frozenRowCount" } },
+    { unmergeCells: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 } } },
+    { mergeCells: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, mergeType: "MERGE_ALL" } },
+    { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { textFormat: { fontFamily: "Poppins" } } }, fields: "userEnteredFormat.textFormat.fontFamily" } },
+    { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .2, green: .2, blue: .2 }, horizontalAlignment: "CENTER", textFormat: { fontFamily: "Poppins", bold: true, fontSize: 14, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,horizontalAlignment,textFormat)" } },
+    { repeatCell: { range: { sheetId, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .9, green: .9, blue: .9 }, textFormat: { fontFamily: "Poppins", bold: true, foregroundColor: { red: .12, green: .12, blue: .12 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
+    { repeatCell: { range: { sheetId, startRowIndex: lastRowIndex, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .82, green: .82, blue: .82 }, textFormat: { fontFamily: "Poppins", bold: true, foregroundColor: { red: .12, green: .12, blue: .12 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
+    { repeatCell: { range: { sheetId, startRowIndex: 2, endRowIndex: rowCount, startColumnIndex: 10, endColumnIndex: 12 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "R$ #,##0.00" } } }, fields: "userEnteredFormat.numberFormat" } },
+    { repeatCell: { range: { sheetId, startRowIndex: 2, endRowIndex: rowCount, startColumnIndex: 12, endColumnIndex: 13 }, cell: { userEnteredFormat: { numberFormat: { type: "DATE", pattern: "dd/MM/yyyy" } } }, fields: "userEnteredFormat.numberFormat" } },
+    { repeatCell: { range: { sheetId, startRowIndex: 2, endRowIndex: rowCount, startColumnIndex: 15, endColumnIndex: 16 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "R$ #,##0.00" } } }, fields: "userEnteredFormat.numberFormat" } },
+    { updateBorders: { range: { sheetId, startRowIndex: 0, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: 16 }, top: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, bottom: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, left: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, right: { style: "SOLID", color: { red: .45, green: .45, blue: .45 } }, innerHorizontal: { style: "SOLID", color: { red: .72, green: .72, blue: .72 } }, innerVertical: { style: "SOLID", color: { red: .72, green: .72, blue: .72 } } } },
+    { autoResizeDimensions: { dimensions: { sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 16 } } },
+    { updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 2 } }, fields: "gridProperties.frozenRowCount" } },
   ];
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, token, { method: "POST", body: JSON.stringify({ requests }) });
 }
 
-export async function createOrGetBillingGoogleSheet(input:{billingId:string;actorId:string;recipients:string[]}){
+export async function createOrGetBillingGoogleSheet(input:{billingId:string;actorId:string}){
   const admin=createAdminClient();const prior=await admin.from("billing_google_sheets").select("spreadsheet_url,spreadsheet_id").eq("billing_id",input.billingId).maybeSingle();
-  if(prior.data){const token=await googleAccessToken();const existing=await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${prior.data.spreadsheet_id}/values/Detalhamento!A:P`,token);const rowCount=Array.isArray(existing.values)?existing.values.length:0;await formatBillingGoogleSheet(prior.data.spreadsheet_id,token,rowCount);await shareGoogleReadOnly(prior.data.spreadsheet_id,token,input.recipients);return {url:prior.data.spreadsheet_url,id:prior.data.spreadsheet_id};}
+  if(prior.data){const token=await googleAccessToken();const existing=await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${prior.data.spreadsheet_id}/values/Detalhamento!A:P`,token);const rowCount=Array.isArray(existing.values)?existing.values.length:0;await formatBillingGoogleSheet(prior.data.spreadsheet_id,token,rowCount);return {url:prior.data.spreadsheet_url,id:prior.data.spreadsheet_id};}
   const [{data:billingRow},{data:items}]=await Promise.all([admin.from("billings").select("billing_number,companies(name),billing_units(name),billing_periods(reference_year,reference_month)").eq("id",input.billingId).maybeSingle(),admin.from("billing_items").select("employee_snapshot,hostname_snapshot,serial_snapshot,asset_type_snapshot,manufacturer_snapshot,model_snapshot,patrimony_snapshot,delivery_date_snapshot,billable_days,monthly_price_snapshot,proportional_amount,final_amount").eq("billing_id",input.billingId).order("employee_snapshot")]);
   if(!billingRow||!items?.length)throw new Error("BM sem itens para gerar a planilha.");const billing=billingRow as Billing;const company=related(billing.companies)?.name??"Empresa";const unit=related(billing.billing_units)?.name??"Departamento";const period=related(billing.billing_periods);if(!period)throw new Error("BM sem competência.");const token=await googleAccessToken();const title=`BM - ${company} - ${unit} - ${String(period.reference_month).padStart(2,"0")}-${period.reference_year}`;
   const created=await googleFetch("https://sheets.googleapis.com/v4/spreadsheets",token,{method:"POST",body:JSON.stringify({properties:{title,locale:"pt_BR"},sheets:[{properties:{title:"Detalhamento"}}]})});const spreadsheetId=String(created.spreadsheetId);const url=String(created.spreadsheetUrl);
@@ -105,6 +114,5 @@ export async function createOrGetBillingGoogleSheet(input:{billingId:string;acto
   const totalRow=["TOTAL","","","","","","","","","","",`=SUM(L3:L${rows.length+2})`,"","","",`=SUM(P3:P${rows.length+2})`];
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Detalhamento!A1:P${rows.length+3}?valueInputOption=USER_ENTERED`,token,{method:"PUT",body:JSON.stringify({values:[[title],headers,...rows,totalRow]})});
   await formatBillingGoogleSheet(spreadsheetId,token,rows.length+3);
-  await shareGoogleReadOnly(spreadsheetId,token,input.recipients);
   const saved=await admin.from("billing_google_sheets").insert({billing_id:input.billingId,spreadsheet_id:spreadsheetId,spreadsheet_url:url,title,created_by:input.actorId});if(saved.error)throw new Error("Planilha criada, mas não foi possível registrar o link no BM.");return {url,id:spreadsheetId};
 }
