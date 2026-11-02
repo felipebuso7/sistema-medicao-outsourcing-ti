@@ -9,6 +9,7 @@ import { renderFiscalPdf } from "@/features/fiscal/render-fiscal-pdf";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/services/auth/get-current-user";
 import { createOrGetFiscalGoogleSheet } from "@/lib/google/fiscal-sheets";
+import { googleSheetDeliveryMessage } from "@/lib/google/sheets";
 import { buildFiscalPreviewSnapshot, fiscalPreviewHash, type FiscalPreviewAsset, type FiscalPreviewBilling } from "@/features/fiscal/fiscal-preview";
 
 const createSchema = z.object({ periodId: z.string().uuid(), idempotencyKey: z.string().uuid() });
@@ -101,7 +102,7 @@ async function sendFiscalEmailOrThrow(formData: FormData) {
     sheetUrl = (await createOrGetFiscalGoogleSheet({ batchId: parsed.data.batchId, actorId: user.id, recipients: [...to, ...cc] })).url;
   } catch (error) {
     console.error("fiscal_google_sheet_delivery_failed", { batchId: parsed.data.batchId, error: error instanceof Error ? error.message : "unknown" });
-    throw new Error("A planilha Google não pôde ser criada. O e-mail fiscal não foi enviado para evitar um faturamento sem o link solicitado.");
+    throw new Error(googleSheetDeliveryMessage(error));
   }
   const body=`${parsed.data.body.trimEnd()}\n\nPlanilha consolidada do faturamento (somente leitura): ${sheetUrl}`;
   let result: EmailResult;

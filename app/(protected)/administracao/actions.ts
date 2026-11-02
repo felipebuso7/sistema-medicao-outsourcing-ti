@@ -9,6 +9,7 @@ import { APP_ROLES, type UserContext } from "@/types/auth";
 import { templateSchema } from "@/features/email/template";
 import { getEmailConfiguration, getEmailProvider } from "@/features/email/email-provider";
 import { buildPlatformAccessEmail } from "@/features/email/platform-access-email";
+import { googleAccessToken, googleSheetDeliveryMessage } from "@/lib/google/sheets";
 
 export type AdminState = { error?: string; success?: string; version?: number };
 const userSchema=z.object({userId:z.string().uuid(),name:z.string().trim().min(2).max(160),email:z.string().trim().email(),role:z.enum(APP_ROLES)});
@@ -158,6 +159,19 @@ export async function sendEmailConfigurationTest(_: AdminState): Promise<AdminSt
     if (/auth|eauth|535|5\.7\./i.test(detail)) return { error: "O Outlook recusou a autenticação SMTP. A senha da conta funciona para entrar no Outlook, mas o envio SMTP exige uma senha de aplicativo ou a liberação de SMTP autenticado pela Microsoft." };
     if (/timeout|etimedout|econn/i.test(detail)) return { error: "Não foi possível conectar ao servidor SMTP. Revise SMTP_HOST, SMTP_PORT e as regras de acesso do provedor." };
     return { error: `O teste por ${configuration.provider} falhou. Revise as credenciais e o remetente configurados.` };
+  }
+}
+
+export async function testGoogleSheetsConnection(_: AdminState): Promise<AdminState> {
+  void _;
+  const actor = await getCurrentUser();
+  if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
+  try {
+    await googleAccessToken();
+    await createAdminClient().from("audit_logs").insert({ user_id: actor.id, action: "GOOGLE_WORKSPACE_CONNECTION_TESTED", entity_type: "google_oauth_connections" });
+    return { success: "Conexão Google ativa: o token foi renovado com sucesso. O próximo envio criará e compartilhará a planilha com os destinatários do BM." };
+  } catch (error) {
+    return { error: googleSheetDeliveryMessage(error) };
   }
 }
 

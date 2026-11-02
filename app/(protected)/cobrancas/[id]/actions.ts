@@ -9,7 +9,7 @@ import { getCurrentUser } from "@/services/auth/get-current-user";
 import { loadBillingPdfData } from "@/features/billing/pdf/load-billing-pdf-data";
 import { BILLING_PDF_TEMPLATE_VERSION, renderBillingPdf } from "@/features/billing/pdf/render-billing-pdf";
 import { getEmailProvider, type EmailResult } from "@/features/email/email-provider";
-import { createOrGetBillingGoogleSheet, isGoogleSheetsDeliveryReady } from "@/lib/google/sheets";
+import { createOrGetBillingGoogleSheet, googleSheetDeliveryMessage, isGoogleSheetsDeliveryReady } from "@/lib/google/sheets";
 import { canReleaseToFiscal } from "@/features/billing/domain/fiscal-eligibility";
 import { loadBmTemplate } from "@/services/email/load-bm-template";
 import { buildBillingEmail } from "@/features/email/billing-email";
@@ -62,7 +62,7 @@ async function sendBillingEmailOrThrow(formData:FormData){
   let sheetUrl:string|undefined;
   if(await isGoogleSheetsDeliveryReady()){
     try{sheetUrl=(await createOrGetBillingGoogleSheet({billingId:parsed.data.id,actorId:user.id,recipients:[...to,...cc]})).url;}
-    catch(error){console.error("Falha ao criar planilha Google do BM",{billingId:parsed.data.id,detail:error instanceof Error?error.message:"Falha desconhecida"});throw new Error("Não foi possível criar a planilha Google deste BM. O e-mail não foi enviado para evitar uma comunicação incompleta. Reconecte o Google Sheets em Administração e tente novamente.");}
+    catch(error){console.error("Falha ao criar planilha Google do BM",{billingId:parsed.data.id,detail:error instanceof Error?error.message:"Falha desconhecida"});throw new Error(googleSheetDeliveryMessage(error));}
   }
   const body=sheetUrl?withGoogleSheetLink(parsed.data.body,sheetUrl):parsed.data.body;
   let result: EmailResult;

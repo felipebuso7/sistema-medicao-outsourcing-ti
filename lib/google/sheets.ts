@@ -7,6 +7,22 @@ type BillingItem = { employee_snapshot:string|null; hostname_snapshot:string|nul
 type Billing = { billing_number:string; companies:{name:string}|{name:string}[]|null; billing_units:{name:string}|{name:string}[]|null; billing_periods:{reference_year:number;reference_month:number}|{reference_year:number;reference_month:number}[]|null };
 const related=<T,>(value:T|T[]|null)=>Array.isArray(value)?value[0]:value;
 
+export class GoogleSheetsDeliveryError extends Error {
+  constructor(readonly kind: "CONNECTION" | "SHEETS_API" | "DRIVE_API" | "SHARING" | "GOOGLE", message: string) {
+    super(message);
+    this.name = "GoogleSheetsDeliveryError";
+  }
+}
+
+function googleError(kind: GoogleSheetsDeliveryError["kind"], message: string) {
+  return new GoogleSheetsDeliveryError(kind, message);
+}
+
+export function googleSheetDeliveryMessage(error: unknown) {
+  if (error instanceof GoogleSheetsDeliveryError) return error.message;
+  return "Não foi possível criar a planilha Google deste BM. O e-mail não foi enviado para evitar uma comunicação incompleta. Teste a conexão Google em Administração e tente novamente.";
+}
+
 export async function isGoogleSheetsDeliveryReady(){
   if(!isGoogleOAuthConfigured())return false;
   const connection=await createAdminClient().from("google_oauth_connections").select("id").eq("provider","GOOGLE_WORKSPACE").maybeSingle();
@@ -15,8 +31,17 @@ export async function isGoogleSheetsDeliveryReady(){
 
 export async function googleAccessToken(){
   const admin=createAdminClient();const connection=await admin.from("google_oauth_connections").select("refresh_token_encrypted").eq("provider","GOOGLE_WORKSPACE").maybeSingle();
-  if(!connection.data)throw new Error("Conta Google ainda não conectada.");
-  const config=getGoogleOAuthConfig();const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,refresh_token:decryptGoogleRefreshToken(connection.data.refresh_token_encrypted),grant_type:"refresh_token"}),cache:"no-store"});const payload=await response.json() as {access_token?:string};if(!response.ok||!payload.access_token)throw new Error("Google recusou a atualização da conexão.");return payload.access_token;
+  if(!connection.data)throw googleError("CONNECTION", "Nenhuma conta Google está conectada. Conecte a conta corporativa em Administração.");
+  let refreshToken: string;
+  try { refreshToken=decryptGoogleRefreshToken(connection.data.refresh_token_encrypted); }
+  catch { throw googleError("CONNECTION", "A credencial Google salva não pode ser lida. Reconecte a conta corporativa em Administração."); }
+  const config=getGoogleOAuthConfig();const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,refresh_token:refreshToken,grant_type:"refresh_token"}),cache:"no-store"});
+  const payload=await response.json() as {access_token?:string;error?:string;error_description?:string};
+  if(!response.ok||!payload.access_token){
+    const expired=payload.error==="invalid_grant";
+    throw googleError("CONNECTION", expired ? "A autorização Google expirou ou foi revogada. Reconecte a conta corporativa em Administração." : "O Google recusou a atualização da conexão. Teste a conexão em Administração e, se necessário, reconecte a conta corporativa.");
+  }
+  return payload.access_token;
 }
 export async function googleFetch(url:string, token:string, init:RequestInit={}){
   const response=await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...init.headers},cache:"no-store"});
@@ -25,7 +50,16 @@ export async function googleFetch(url:string, token:string, init:RequestInit={})
     let detail="";
     try{const payload=JSON.parse(raw) as {error?:{message?:string}};detail=payload.error?.message??"";}catch{detail=raw;}
     const endpoint=new URL(url).pathname;
-    throw new Error(`Google recusou ${endpoint} (HTTP ${response.status})${detail?`: ${detail.slice(0,400)}`:"."}`);
+    const detailLower=detail.toLowerCase();
+    if(/has not been used|disabled|accessnotconfigured|serviceusage/i.test(detailLower)){
+      const kind=endpoint.includes("sheets.googleapis.com") ? "SHEETS_API" : "DRIVE_API";
+      const api=kind==="SHEETS_API" ? "Google Sheets API" : "Google Drive API";
+      throw googleError(kind, `A ${api} está desativada no projeto Google conectado. Ative-a no Google Cloud Console e tente novamente.`);
+    }
+    if(endpoint.includes("/permissions") && (response.status===403 || /sharing|share|domain|organization|policy|permission/i.test(detailLower))){
+      throw googleError("SHARING", "A política do Google Workspace bloqueou o compartilhamento da planilha. Libere o compartilhamento externo/leitura para os destinatários ou use contas do mesmo domínio.");
+    }
+    throw googleError("GOOGLE", `O Google recusou a operação ${endpoint} (HTTP ${response.status})${detail?`: ${detail.slice(0,240)}`:"."}`);
   }
   return raw?JSON.parse(raw) as Record<string,unknown>:{};
 }
@@ -33,9 +67,6 @@ export async function shareGoogleReadOnly(spreadsheetId:string,token:string,reci
   const emails=[...new Set(recipients.map(value=>value.trim().toLowerCase()).filter(Boolean))];
   const existing=await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions?fields=permissions(id,emailAddress,role,type)`,token);
   const permissions=(existing.permissions as {id?:string;emailAddress?:string;role?:string;type?:string}[]|undefined)??[];
-  const publicLink=permissions.find(permission=>permission.type==="anyone");
-  if(!publicLink)await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions?sendNotificationEmail=false`,token,{method:"POST",body:JSON.stringify({type:"anyone",role:"reader",allowFileDiscovery:false})});
-  else if(publicLink.role!=="reader"&&publicLink.id)await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}/permissions/${publicLink.id}`,token,{method:"PATCH",body:JSON.stringify({role:"reader",allowFileDiscovery:false})});
   const granted=new Set(permissions.map(permission=>permission.emailAddress?.toLowerCase()).filter(Boolean));
   for(const email of emails){
     if(granted.has(email))continue;

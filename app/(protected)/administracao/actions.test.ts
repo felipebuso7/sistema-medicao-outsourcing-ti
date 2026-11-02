@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ user: vi.fn(), rpc: vi.fn(), invite: vi.fn(), send: vi.fn(), reset: vi.fn(), getUserById: vi.fn(), audit: vi.fn(), grant: vi.fn(), roles: vi.fn(), refresh: vi.fn() }));
+const m = vi.hoisted(() => ({ user: vi.fn(), rpc: vi.fn(), invite: vi.fn(), send: vi.fn(), reset: vi.fn(), getUserById: vi.fn(), audit: vi.fn(), grant: vi.fn(), roles: vi.fn(), refresh: vi.fn(), googleAccess: vi.fn() }));
 vi.mock("@/services/auth/get-current-user", () => ({ getCurrentUser: m.user }));
 vi.mock("next/cache", () => ({ revalidatePath: m.refresh }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: m.rpc, auth: { resetPasswordForEmail: m.reset } }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ auth: { admin: { generateLink: m.invite, getUserById: m.getUserById } }, from: (table: string) => table === "audit_logs" ? { insert: m.audit } : { insert: m.grant, select: () => ({ eq: m.roles }) } }) }));
 vi.mock("@/features/email/email-provider", () => ({ getEmailConfiguration: () => ({ ready: true, provider: "SMTP", mode: "smtp", missing: [] }), getEmailProvider: () => ({ send: m.send }), SERVICIA_EMAIL_SIGNATURE: "GESTÃO DE OUTSOURCING | SERVICIA" }));
-import { invitePlatformUser, saveBmTemplate, sendUserPasswordReset } from "./actions";
+vi.mock("@/lib/google/sheets", () => ({ googleAccessToken: m.googleAccess, googleSheetDeliveryMessage: (error: unknown) => error instanceof Error ? error.message : "Falha Google" }));
+import { invitePlatformUser, saveBmTemplate, sendUserPasswordReset, testGoogleSheetsConnection } from "./actions";
 function form(values: Record<string, string>) { const data = new FormData(); Object.entries(values).forEach(([key, value]) => data.set(key, value)); return data; }
 const invite = () => form({ email: "teste@example.com", name: "Pessoa Teste", role: "TI_VIEWER" });
 const template = () => form({ subject: "BM {{competencia}}", body: "Mensagem de teste para {{departamento}}.", version: "0" });
@@ -16,6 +17,7 @@ describe("Administração", () => {
     m.audit.mockResolvedValue({ error: null }); m.invite.mockResolvedValue({ data: { user: { id: "new-user" }, properties: { action_link: "https://app.example.com/access" } }, error: null }); m.send.mockResolvedValue({ provider: "smtp", messageId: "id", acceptedAt: "2026-09-24T00:00:00Z" });
     m.reset.mockResolvedValue({ error: null }); m.getUserById.mockResolvedValue({ data: { user: { email: "teste@example.com" } }, error: null });
     m.roles.mockResolvedValue({ data: [], error: null }); m.grant.mockResolvedValue({ error: null });
+    m.googleAccess.mockResolvedValue("token");
   });
   afterEach(() => vi.unstubAllEnvs());
   it("bloqueia ações para não administradores", async () => {
@@ -66,5 +68,10 @@ describe("Administração", () => {
     const data = form({ userId: "10000000-0000-4000-8000-000000000001", email: "teste@example.com" });
     expect((await sendUserPasswordReset({}, data)).error).toContain("OWNER");
     expect(m.invite).not.toHaveBeenCalled();
+  });
+  it("valida a renovação da conexão Google sem criar planilha", async () => {
+    expect((await testGoogleSheetsConnection({})).success).toContain("token foi renovado");
+    expect(m.googleAccess).toHaveBeenCalledOnce();
+    expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "GOOGLE_WORKSPACE_CONNECTION_TESTED" }));
   });
 });
