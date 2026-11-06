@@ -7,10 +7,13 @@ const project = (value: string) => value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1
 const currencyFormat = { type: "CURRENCY", pattern: "R$ #,##0.00" };
 
 type FiscalItem = {
+  billing_id: string;
   company_snapshot: string; billing_unit_snapshot: string; employee_snapshot: string | null; hostname_snapshot: string | null; serial_snapshot: string | null;
   patrimony_snapshot: string | null; manufacturer_snapshot: string | null; model_snapshot: string | null; asset_type_snapshot: string;
   delivery_date_snapshot: string; billable_days: number; monthly_price_snapshot: string | number; proportional_amount: string | number; final_amount: string | number;
 };
+type FiscalAdjustment = { billing_id: string; type_snapshot: string; reason_snapshot: string; description_snapshot: string | null; total_snapshot: string | number };
+type FiscalFinancialRow = { company: string; unit: string; costCenter: string; item: string; amount: number; detail: (string | number)[] };
 
 export async function createOrGetFiscalGoogleSheet(input: { batchId: string; actorId: string; recipients: string[] }) {
   const admin = createAdminClient();
@@ -19,14 +22,22 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
 
   const [{ data: batch }, { data: batchItems }] = await Promise.all([
     admin.from("fiscal_batches").select("batch_number,billing_periods(reference_year,reference_month)").eq("id", input.batchId).maybeSingle(),
-    admin.from("fiscal_batch_items").select("billing_id").eq("fiscal_batch_id", input.batchId),
+    admin.from("fiscal_batch_items").select("billing_id,company_snapshot,billing_unit_snapshot,final_amount_snapshot").eq("fiscal_batch_id", input.batchId),
   ]);
   if (!batch || !batchItems?.length) throw new Error("Lote fiscal sem BMs para gerar a planilha.");
   const period = Array.isArray(batch.billing_periods) ? batch.billing_periods[0] : batch.billing_periods;
   if (!period) throw new Error("Lote fiscal sem competência.");
-  const { data } = await admin.from("billing_items").select("company_snapshot,billing_unit_snapshot,employee_snapshot,hostname_snapshot,serial_snapshot,patrimony_snapshot,manufacturer_snapshot,model_snapshot,asset_type_snapshot,delivery_date_snapshot,billable_days,monthly_price_snapshot,proportional_amount,final_amount").in("billing_id", batchItems.map(row => row.billing_id)).order("company_snapshot").order("billing_unit_snapshot").order("employee_snapshot");
+  const [{ data }, { data: adjustmentData }] = await Promise.all([
+    admin.from("billing_items").select("billing_id,company_snapshot,billing_unit_snapshot,employee_snapshot,hostname_snapshot,serial_snapshot,patrimony_snapshot,manufacturer_snapshot,model_snapshot,asset_type_snapshot,delivery_date_snapshot,billable_days,monthly_price_snapshot,proportional_amount,final_amount").in("billing_id", batchItems.map(row => row.billing_id)).order("company_snapshot").order("billing_unit_snapshot").order("employee_snapshot"),
+    admin.from("billing_applied_adjustments").select("billing_id,type_snapshot,reason_snapshot,description_snapshot,total_snapshot").in("billing_id", batchItems.map(row => row.billing_id)).is("billing_item_id", null).is("released_at", null),
+  ]);
   const items = (data ?? []) as FiscalItem[];
-  if (!items.length) throw new Error("Lote fiscal sem itens para detalhar.");
+  const adjustments = (adjustmentData ?? []) as FiscalAdjustment[];
+  const billingMeta = new Map(batchItems.map(item => [item.billing_id, item]));
+  const expectedTotal = batchItems.reduce((sum, item) => sum + Number(item.final_amount_snapshot), 0);
+  const detailedTotal = items.reduce((sum, item) => sum + Number(item.final_amount), 0) + adjustments.reduce((sum, item) => sum + Number(item.total_snapshot), 0);
+  if (Math.abs(expectedTotal - detailedTotal) > .005) throw new Error("A composição de ativos e ajustes não confere com o total do lote fiscal. O envio foi bloqueado.");
+  if (!items.length && !adjustments.length) throw new Error("Lote fiscal sem itens ou ajustes para detalhar.");
 
   const title = `Faturamento - ${batch.batch_number} - ${String(period.reference_month).padStart(2, "0")}-${period.reference_year}`;
   const token = await googleAccessToken();
@@ -37,16 +48,20 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
   const detailSheetId = createdSheets.find(sheet => sheet.properties?.title === "Detalhamento")?.properties?.sheetId;
   if (invoiceSheetId === undefined || detailSheetId === undefined) throw new Error("O Google não retornou as abas da planilha fiscal criada.");
 
-  // Aba operacional para o Fiscal: um centro de custo por ativo, agrupado por filial e projeto.
-  const grouped = new Map<string, FiscalItem[]>();
-  for (const item of items) { const key = `${item.company_snapshot}\u0000${project(item.billing_unit_snapshot)}`; grouped.set(key, [...(grouped.get(key) ?? []), item]); }
+  // Aba operacional para o Fiscal: ativos e ajustes financeiros, agrupados por filial e projeto.
+  const financialRows: FiscalFinancialRow[] = [
+    ...items.map(item => ({ company: item.company_snapshot, unit: item.billing_unit_snapshot, costCenter: extractCostCenter(item.patrimony_snapshot), item: extractItem(item.model_snapshot), amount: Number(item.final_amount), detail: [item.company_snapshot, project(item.billing_unit_snapshot), extractCostCenter(item.patrimony_snapshot), extractItem(item.model_snapshot), extractPatrimony(item.patrimony_snapshot), item.manufacturer_snapshot ?? "", extractModel(item.model_snapshot), item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", formatBrazilDate(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)] })),
+    ...adjustments.map(adjustment => { const billing = billingMeta.get(adjustment.billing_id); if (!billing) throw new Error("Ajuste fiscal sem BM de origem."); const amount = Number(adjustment.total_snapshot); return { company: billing.company_snapshot, unit: billing.billing_unit_snapshot, costCenter: "", item: `AJUSTE - ${adjustment.type_snapshot}`, amount, detail: [billing.company_snapshot, project(billing.billing_unit_snapshot), "", `AJUSTE - ${adjustment.type_snapshot}`, "", "", "", `Ajuste: ${adjustment.type_snapshot}`, adjustment.reason_snapshot, adjustment.description_snapshot ?? "", "", 0, 0, 0, amount] }; }),
+  ];
+  const grouped = new Map<string, FiscalFinancialRow[]>();
+  for (const row of financialRows) { const key = `${row.company}\u0000${project(row.unit)}`; grouped.set(key, [...(grouped.get(key) ?? []), row]); }
   const invoiceRows: (string | number)[][] = [[title], []];
   const subtotalRows: number[] = [];
   for (const [key, group] of [...grouped].sort(([a], [b]) => a.localeCompare(b, "pt-BR"))) {
     const [company, projectCode] = key.split("\u0000");
     invoiceRows.push([`FILIAL: ${company}  |  PROJETO: ${projectCode}`], ["EMPRESA", "OBRA / DEPARTAMENTO", "CENTRO DE CUSTO", "ITEM", "VALOR UNITÁRIO", "TOTAL"]);
     const firstDataRow = invoiceRows.length + 1;
-    for (const item of group) invoiceRows.push([company, project(item.billing_unit_snapshot), extractCostCenter(item.patrimony_snapshot) ? `CC ${extractCostCenter(item.patrimony_snapshot)}` : "", extractItem(item.model_snapshot) ? `Item ${extractItem(item.model_snapshot)}` : "", Number(item.final_amount), Number(item.final_amount)]);
+    for (const item of group) invoiceRows.push([company, project(item.unit), item.costCenter ? `CC ${item.costCenter}` : "", item.item ? (item.item.startsWith("AJUSTE") ? item.item : `Item ${item.item}`) : "", item.amount, item.amount]);
     const lastDataRow = invoiceRows.length;
     invoiceRows.push(["", "", "", "", "TOTAL PROJETO:", `=SUM(F${firstDataRow}:F${lastDataRow})`], []);
     subtotalRows.push(invoiceRows.length - 1);
@@ -55,7 +70,7 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Faturamento!A1:F${invoiceRows.length}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: invoiceRows }) });
 
   const detailHeaders = ["Filial", "Projeto", "Centro de custo", "Item", "Patrimônio", "Marca", "Modelo", "Colaborador", "Ativo", "Serial", "Data de entrega", "Dias cobrados", "Valor integral", "Valor proporcional", "Valor cobrado"];
-  const detailRows = items.map(item => [item.company_snapshot, project(item.billing_unit_snapshot), extractCostCenter(item.patrimony_snapshot), extractItem(item.model_snapshot), extractPatrimony(item.patrimony_snapshot), item.manufacturer_snapshot ?? "", extractModel(item.model_snapshot), item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", formatBrazilDate(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)]);
+  const detailRows = financialRows.map(item => item.detail);
   const detailEnd = detailRows.length + 2;
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Detalhamento!A1:O${detailEnd + 1}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: [[title], detailHeaders, ...detailRows, ["TOTAL", "", "", "", "", "", "", "", "", "", "", "", "", `=SUM(N3:N${detailEnd})`, `=SUM(O3:O${detailEnd})`]] }) });
 
