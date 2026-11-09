@@ -41,13 +41,14 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 
 ### Fase 1 — Segurança e cadeia de dependências
 
-**Status:** parcialmente concluída.
+**Status:** concluída para os controles prioritários; manutenção contínua.
 
 - Manter Next.js, Nodemailer e Zod em versões corrigidas.
 - Executar `pnpm audit --prod` em cada release.
 - Eliminar gradualmente os alertas moderados transitivos, priorizando pacotes usados para geração de XLSX/PDF.
 - Validar cabeçalhos de segurança no domínio oficial: HSTS, nosniff, frame protection, referrer policy e CSP compatível com OAuth/Google.
 - Confirmar no painel Supabase as URLs oficiais de Auth/OAuth para `https://oneflow.tec.br`.
+- Cabeçalhos HTTP de proteção publicados e verificados no domínio oficial.
 
 **Aceite:** zero vulnerabilidades críticas/altas e login, recuperação e OAuth validados no domínio oficial.
 
@@ -64,13 +65,14 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 
 ### Fase 3 — Processamento assíncrono
 
-**Status:** próxima prioridade.
+**Status:** proteção de timeout concluída; fila persistente completa é a próxima prioridade.
 
 - Transformar envio em lote em fila persistente, um BM por trabalho.
 - Usar estados `PENDING`, `PROCESSING`, `SENT`, `FAILED`, `RETRYING` e `DEAD_LETTER`.
 - Aplicar lock/claim atômico, backoff exponencial e limite de tentativas.
 - Separar geração de PDF, criação de Sheets, envio SMTP e registro da evidência.
 - Exibir progresso e falhas por BM, sem bloquear a tela do operador.
+- O cron atual possui margem de segurança de execução e informa trabalhos adiados.
 
 **Aceite:** lote de 100 BMs processado sem timeout, duplicidade ou perda de evidência.
 
@@ -100,12 +102,13 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 
 ### Fase 6 — Observabilidade e operação
 
-**Status:** necessária.
+**Status:** fundação iniciada; expansão necessária.
 
 - Centralizar logs estruturados com `correlation_id`, competência, BM, lote e provedor.
 - Criar alertas para falhas de cron, Milldesk, Google, SMTP, divergência fiscal e fila parada.
 - Medir latência de páginas críticas e consultas do banco.
 - Criar runbooks para e-mail não recebido, Sheet não criado, BM divergente, sincronismo incompleto e rollback.
+- Todas as requisições recebem `X-Request-Id` para correlação de incidentes.
 
 **Aceite:** incidente financeiro detectável e rastreável sem consulta manual dispersa em logs.
 
