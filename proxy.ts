@@ -2,7 +2,10 @@ import type { NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/proxy";
 
 export async function proxy(request: NextRequest) {
-  return updateSession(request);
+  const response = await updateSession(request);
+  const requestId = request.headers.get("x-request-id")?.trim() || crypto.randomUUID();
+  response.headers.set("x-request-id", requestId);
+  return response;
 }
 
 export const config = {
