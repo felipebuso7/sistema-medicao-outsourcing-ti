@@ -23,8 +23,13 @@ export async function GET(request:NextRequest){
   await admin.from("billing_email_schedules").update({status:"PENDING",processing_started_at:null,next_attempt_at:now.toISOString(),failure_reason:"Processamento anterior recuperado após tempo limite."}).eq("status","PROCESSING").lt("processing_started_at",new Date(now.getTime()-15*60_000).toISOString());
   const due=await admin.from("billing_email_schedules").select("id,billing_id,scheduled_by,to_addresses,cc_addresses,bcc_addresses,subject,body_snapshot,document_id,idempotency_key,attempt_count,billing_documents(storage_path)").eq("status","PENDING").lte("next_attempt_at",now.toISOString()).order("next_attempt_at").limit(50);
   if(due.error)return Response.json({error:"could_not_load_schedules"},{status:500});
-  let sent=0,failed=0,skipped=0;
+  // Leave a safety margin for the platform timeout. Remaining schedules stay
+  // PENDING and will be picked up by the next cron run instead of being
+  // interrupted during a Google/SMTP call.
+  const deadline=Date.now()+250_000;
+  let sent=0,failed=0,skipped=0,deferred=0;
   for(const schedule of (due.data??[]) as unknown as Schedule[]){
+    if(Date.now()>=deadline){deferred++;continue;}
     const claim=await admin.from("billing_email_schedules").update({status:"PROCESSING",failure_reason:null,processing_started_at:new Date().toISOString()}).eq("id",schedule.id).eq("status","PENDING").select("id").maybeSingle();
     if(claim.error||!claim.data){skipped++;continue;}
     try{
@@ -51,5 +56,5 @@ export async function GET(request:NextRequest){
       await admin.from("billing_email_schedules").update(retry.terminal?{status:"FAILED",attempt_count:retry.attemptCount,failure_reason:reason.slice(0,500),processed_at:new Date().toISOString(),processing_started_at:null}:{status:"PENDING",attempt_count:retry.attemptCount,failure_reason:reason.slice(0,500),next_attempt_at:retry.nextAttemptAt!.toISOString(),processing_started_at:null}).eq("id",schedule.id);
     }
   }
-  return Response.json({processed:(due.data??[]).length,sent,failed,skipped});
+  return Response.json({processed:(due.data??[]).length,sent,failed,skipped,deferred});
 }
