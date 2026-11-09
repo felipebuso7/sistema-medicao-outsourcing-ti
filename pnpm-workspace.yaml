@@ -5,3 +5,7 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: false
+overrides:
+  "brace-expansion@<2.0.0": 1.1.20
+  "brace-expansion@>=2.0.0 <2.1.6": 2.1.6
+  source-map-js: 1.2.2

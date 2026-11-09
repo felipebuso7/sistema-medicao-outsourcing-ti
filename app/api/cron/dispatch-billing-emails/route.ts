@@ -4,7 +4,10 @@ import { getEmailProvider } from "@/features/email/email-provider";
 import { createOrGetBillingGoogleSheet, isGoogleSheetsDeliveryReady } from "@/lib/google/sheets";
 import { nextScheduledEmailAttempt } from "@/features/billing/domain/email-retry";
 
-export const maxDuration = 60;
+// Google Sheets, storage and SMTP are external calls. Allow the same execution
+// window already used by the inventory job so a normal monthly batch is not
+// interrupted halfway through by a short serverless timeout.
+export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 type Schedule = { id:string; billing_id:string; scheduled_by:string; to_addresses:string[]; cc_addresses:string[]; bcc_addresses:string[]; subject:string; body_snapshot:string; document_id:string; idempotency_key:string; attempt_count:number; billing_documents:{storage_path:string}|{storage_path:string}[]|null; };
