@@ -18,8 +18,10 @@ port = 54323
 
 [auth]
 enabled = true
-site_url = "https://sistema-medicao-outsourcing-ti.vercel.app"
+site_url = "https://oneflow.tec.br"
 additional_redirect_urls = [
+  "https://oneflow.tec.br/auth/callback",
+  "https://oneflow.tec.br/auth/recovery",
   "https://sistema-medicao-outsourcing-ti.vercel.app/auth/callback",
   "https://sistema-medicao-outsourcing-ti.vercel.app/auth/recovery",
   "http://localhost:3000/auth/callback",
