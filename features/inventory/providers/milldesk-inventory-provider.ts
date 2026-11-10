@@ -123,6 +123,11 @@ export class MilldeskInventoryProvider implements InventoryProvider {
       }
     }
 
-    throw new InventoryProviderError("Não foi possível consultar o inventário após as tentativas previstas.", "FETCH_FAILED", { cause: lastError });
+    const cause = lastError instanceof InventoryProviderError
+      ? lastError.message
+      : lastError instanceof Error
+        ? lastError.message
+        : "erro desconhecido";
+    throw new InventoryProviderError(`Não foi possível consultar o inventário após as tentativas previstas: ${cause}`, "FETCH_FAILED", { cause: lastError });
   }
 }

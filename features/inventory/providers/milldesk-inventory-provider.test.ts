@@ -22,6 +22,12 @@ describe("MilldeskInventoryProvider", () => {
     await expect(provider.fetchAssets()).rejects.toBeInstanceOf(InventoryProviderError);
     expect(fetchFn).toHaveBeenCalledOnce();
   });
+  it("preserva a causa da falha após esgotar as tentativas", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response("", { status: 503 }));
+    const provider = new MilldeskInventoryProvider({ url: "https://example.test", fetchFn, sleep: async () => undefined, maxAttempts: 2 });
+    await expect(provider.fetchAssets()).rejects.toMatchObject({ code: "FETCH_FAILED", message: expect.stringContaining("HTTP 503") });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
   it("descarta datas impossíveis ou fora da faixa operacional", async () => {
     const fetchFn = vi.fn().mockResolvedValue(new Response(JSON.stringify([
       { enabled: true, asset: "NB-01", type: "Notebook", serial: "S1", expiration_date: "31/02/2026" },
