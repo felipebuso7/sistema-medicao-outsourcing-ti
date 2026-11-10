@@ -75,6 +75,7 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 - Exibir progresso e falhas por BM, sem bloquear a tela do operador.
 - O cron atual possui margem de segurança de execução e informa trabalhos adiados.
 - Quando o provedor aceita a mensagem, mas a evidência local não é registrada, o trabalho entra em `DELIVERY_UNCONFIRMED`, fica visível em Administração e não é reenviado automaticamente.
+- A especificação da fila avançada, ainda não ativada, está em `docs/EMAIL_QUEUE_DESIGN.md`.
 
 **Aceite:** lote de 100 BMs processado sem timeout, duplicidade ou perda de evidência.
 
