@@ -38,11 +38,11 @@ describe("importInventory", () => {
     expect(result.importId).toBe("import");
     expect(repo.startImport).not.toHaveBeenCalled();
   });
-  it("marca a execução como falha sem vazar o erro técnico", async () => {
+  it("marca a execução como falha com diagnóstico seguro", async () => {
     const repo = repository();
     const brokenProvider: InventoryProvider = { name: "MILLDESK", fetchAssets: vi.fn().mockRejectedValue(new Error("secret detail")) };
     await expect(importInventory({ provider: brokenProvider, repository: repo, idempotencyKey: "key", requestedBy: "user" })).rejects.toThrow("secret detail");
-    expect(repo.failImport).toHaveBeenCalledWith(expect.any(String), "Falha na consulta ou persistência do inventário.", expect.any(Number));
+    expect(repo.failImport).toHaveBeenCalledWith(expect.any(String), "IMPORT_FAILED: secret detail", expect.any(Number));
   });
   it("ignora registros idênticos repetidos sem gerar falso erro", async () => {
     const repo = repository();

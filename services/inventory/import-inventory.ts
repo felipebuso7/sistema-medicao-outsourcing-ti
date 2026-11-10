@@ -66,7 +66,19 @@ export async function importInventory(input: {
     await input.repository.finishImport(importId, { ...counters, receivedCount: fetched.receivedCount, errorCount: errors.length, durationMs, deactivatedCount: deactivated });
     return { importId, status: errors.length ? "PARTIAL" : "SUCCEEDED", received: fetched.receivedCount, inserted: counters.inserted_count, updated: counters.updated_count, unchanged: counters.unchanged_count, errors: errors.length, deactivated };
   } catch (error) {
-    await input.repository.failImport(importId, "Falha na consulta ou persistência do inventário.", Math.round(performance.now() - startedAt));
+    await input.repository.failImport(importId, getSafeFailureMessage(error), Math.round(performance.now() - startedAt));
     throw error;
   }
+}
+
+function getSafeFailureMessage(error: unknown): string {
+  if (!(error instanceof Error)) return "IMPORT_FAILED: Falha na consulta ou persistência do inventário.";
+  const codeValue = (error as unknown as { code?: unknown }).code;
+  const code = typeof codeValue === "string" ? codeValue : "IMPORT_FAILED";
+  const detail = error.message
+    .replace(/https?:\/\/\S+/gi, "[endpoint]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/(token|authorization)[=:]\s*\S+/gi, "$1=[redacted]")
+    .slice(0, 500);
+  return `${code}: ${detail}`;
 }
