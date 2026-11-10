@@ -59,7 +59,13 @@ export async function googleFetch(url:string, token:string, init:RequestInit={})
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      response = await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...init.headers},cache:"no-store"});
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20_000);
+      try {
+        response = await fetch(url,{...init,signal:controller.signal,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...init.headers},cache:"no-store"});
+      } finally {
+        clearTimeout(timeout);
+      }
       if (response.status !== 429 && response.status < 500) break;
     } catch (error) {
       lastError = error;
