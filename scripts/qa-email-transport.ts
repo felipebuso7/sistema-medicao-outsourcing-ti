@@ -29,7 +29,13 @@ async function main() {
   console.log(`PASS SMTP_AUTH host=${host} port=${port} secure=${secure}`);
 }
 
-main().catch(() => {
-  console.error("FAIL SMTP_AUTH. O servidor respondeu, mas não validou a configuração atual.");
+main().catch((error) => {
+  const message = error instanceof Error ? error.message : "Falha desconhecida.";
+  if (message.startsWith("Variável ") && message.endsWith(" ausente.")) {
+    console.error(`CONFIG_MISSING SMTP_AUTH. ${message}`);
+    process.exitCode = 2;
+    return;
+  }
+  console.error(`FAIL SMTP_AUTH. ${message}`);
   process.exitCode = 1;
 });
