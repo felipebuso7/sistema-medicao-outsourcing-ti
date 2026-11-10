@@ -10,6 +10,7 @@ import { ForceFiscalButton } from "@/components/billing/force-fiscal-button";
 import { FiscalPreviewButton } from "@/components/fiscal/fiscal-preview-button";
 import { resolveCompanyBillingCycle } from "@/features/billing/domain/company-billing-cycle";
 import { PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/ui/empty-state";
 import { BillingStatusChip } from "@/components/billing/billing-status-chip";
 
 type Relation<T> = T | T[] | null;
@@ -96,7 +97,7 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
               <td className="px-3 py-3"><Link className="inline-block max-w-full rounded-lg bg-[#0c2c3d] px-3 py-2 text-center text-xs font-bold leading-4 text-white" href={billing.status === "APPROVED" ? "/fiscal" : `/cobrancas/${billing.id}`}>{nextAction(billing.status)}</Link></td>
               <td className="sticky right-0 z-10 bg-white px-2 py-3 text-center shadow-[-4px_0_6px_-5px_rgba(15,23,42,0.45)]"><span className="inline-flex">{billing.status==="CANCELLED"?<HideCancelledBillingButton id={billing.id}/>:<CancelBillingForm id={billing.id} enabled={canDiscardBilling(billing.status)} compact defaultReason="BM descartado pelo usuário antes da conclusão do fechamento."/>}</span></td>
             </tr>;
-          })}{!billings.length && <tr><td colSpan={12} className="p-8 text-center text-slate-500">Nenhum boletim de medição gerado.</td></tr>}</tbody>
+          })}{!billings.length && <tr><td colSpan={12}><EmptyState title="Nenhum boletim de medição gerado" description="Selecione outra competência ou volte à prévia para gerar os BMs deste período." /></td></tr>}</tbody>
         </table>
       </section>}
   </div>;
