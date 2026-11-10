@@ -32,7 +32,7 @@ async function main() {
     client.from("billing_units").select("id").eq("active", true).eq("billing_enabled", true),
     client.from("billing_contacts").select("billing_unit_id").eq("active", true).eq("send_measurement", true),
     client.from("billings").select("id", { count: "exact", head: true }),
-    client.from("billing_email_schedules").select("status,attempt_count", { count: "exact" }).in("status", ["PENDING", "PROCESSING", "FAILED"]),
+    client.from("billing_email_schedules").select("status,attempt_count", { count: "exact" }).in("status", ["PENDING", "PROCESSING", "FAILED", "DELIVERY_UNCONFIRMED"]),
   ]);
   for (const result of [latestImport, assetTypes, pricingRules, units, contacts, billingCount, scheduledEmailHealth]) {
     if (result.error) throw new Error("Falha ao consultar os indicadores de prontidão.");
@@ -105,6 +105,7 @@ async function main() {
       pending: (scheduledEmailHealth.data ?? []).filter(row => row.status === "PENDING").length,
       processing: (scheduledEmailHealth.data ?? []).filter(row => row.status === "PROCESSING").length,
       terminalFailures: (scheduledEmailHealth.data ?? []).filter(row => row.status === "FAILED").length,
+      deliveryUnconfirmed: (scheduledEmailHealth.data ?? []).filter(row => row.status === "DELIVERY_UNCONFIRMED").length,
       maxAttemptsObserved: Math.max(0, ...(scheduledEmailHealth.data ?? []).map(row => row.attempt_count ?? 0)),
     },
   }, null, 2));
