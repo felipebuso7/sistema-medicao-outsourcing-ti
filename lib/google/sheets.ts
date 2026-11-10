@@ -143,9 +143,14 @@ export async function createOrGetBillingGoogleSheet(input:{billingId:string;acto
   const headers=["Empresa","Departamento","Colaborador","Ativo","Serial","Centro de custo","Patrimônio","Marca","Modelo","Item","Valor integral","Valor proporcional","Data de entrega","Dias cobrados","Tipo de equipamento","Valor cobrado"];
   const rows=(items as BillingItem[]).map(item=>[company,unit,item.employee_snapshot??"",item.hostname_snapshot??"",item.serial_snapshot??"",extractCostCenter(item.patrimony_snapshot),extractPatrimony(item.patrimony_snapshot),item.manufacturer_snapshot??"",extractModel(item.model_snapshot),extractItem(item.model_snapshot),Number(item.monthly_price_snapshot),Number(item.proportional_amount),formatBrazilDate(item.delivery_date_snapshot),item.billable_days,item.asset_type_snapshot,Number(item.final_amount)]);
   const totalRow=["TOTAL","","","","","","","","","","",`=SUM(L3:L${rows.length+2})`,"","","",`=SUM(P3:P${rows.length+2})`];
-  await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Detalhamento!A1:P${rows.length+3}?valueInputOption=USER_ENTERED`,token,{method:"PUT",body:JSON.stringify({values:[[title],headers,...rows,totalRow]})});
-  await formatBillingGoogleSheet(spreadsheetId,token,rows.length+3);
-  const saved=await admin.from("billing_google_sheets").insert({billing_id:input.billingId,spreadsheet_id:spreadsheetId,spreadsheet_url:url,title,created_by:input.actorId});
-  if(saved.error){try{await deleteGoogleSpreadsheet(spreadsheetId,token);}catch{ /* limpeza compensatória é best-effort */ }throw new Error("Planilha criada, mas não foi possível registrar o link no BM.");}
+  try {
+    await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Detalhamento!A1:P${rows.length+3}?valueInputOption=USER_ENTERED`,token,{method:"PUT",body:JSON.stringify({values:[[title],headers,...rows,totalRow]})});
+    await formatBillingGoogleSheet(spreadsheetId,token,rows.length+3);
+    const saved=await admin.from("billing_google_sheets").insert({billing_id:input.billingId,spreadsheet_id:spreadsheetId,spreadsheet_url:url,title,created_by:input.actorId});
+    if(saved.error) throw new Error("Planilha criada, mas não foi possível registrar o link no BM.");
+  } catch (error) {
+    try { await deleteGoogleSpreadsheet(spreadsheetId,token); } catch { /* limpeza compensatória é best-effort */ }
+    throw error;
+  }
   return {url,id:spreadsheetId};
 }
