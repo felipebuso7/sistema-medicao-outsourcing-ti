@@ -55,9 +55,11 @@ export async function testGoogleSheetsWriteAccess() {
   }
 }
 export async function googleFetch(url:string, token:string, init:RequestInit={}){
+  const method = (init.method ?? "GET").toUpperCase();
+  const retryable = ["GET", "HEAD", "PUT", "PATCH", "DELETE"].includes(method);
   let response: Response | null = null;
   let lastError: unknown = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < (retryable ? 3 : 1); attempt++) {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 20_000);
@@ -70,9 +72,9 @@ export async function googleFetch(url:string, token:string, init:RequestInit={})
     } catch (error) {
       lastError = error;
     }
-    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));
+    if (retryable && attempt < 2) await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));
   }
-  if (!response) throw googleError("GOOGLE", `Não foi possível conectar ao Google após 3 tentativas${lastError instanceof Error ? `: ${lastError.message.slice(0,160)}` : "."}`);
+  if (!response) throw googleError("GOOGLE", `Não foi possível conectar ao Google${retryable ? " após 3 tentativas" : ""}${lastError instanceof Error ? `: ${lastError.message.slice(0,160)}` : "."}`);
   const raw=await response.text();
   if(!response.ok){
     let detail="";
