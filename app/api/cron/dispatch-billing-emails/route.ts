@@ -51,9 +51,10 @@ export async function GET(request:NextRequest){
       await admin.from("email_delivery_attempts").insert({billing_id:schedule.billing_id,schedule_id:schedule.id,provider:result.provider,outcome:"SUCCESS",provider_message_id:result.messageId});
       sent++;
     }catch(error){
-      failed++;const reason=error instanceof Error?error.message:"Falha desconhecida no envio agendado.";const retry=nextScheduledEmailAttempt(schedule.attempt_count);
+      failed++;const reason=error instanceof Error?error.message:"Falha desconhecida no envio agendado.";const deliveryUnconfirmed=reason.includes("provedor aceitou o e-mail");const retry=nextScheduledEmailAttempt(schedule.attempt_count);
       await admin.from("email_delivery_attempts").insert({billing_id:schedule.billing_id,schedule_id:schedule.id,provider:"unconfirmed",outcome:"FAILED",error_message:reason.slice(0,1000)});
-      await admin.from("billing_email_schedules").update(retry.terminal?{status:"FAILED",attempt_count:retry.attemptCount,failure_reason:reason.slice(0,500),processed_at:new Date().toISOString(),processing_started_at:null}:{status:"PENDING",attempt_count:retry.attemptCount,failure_reason:reason.slice(0,500),next_attempt_at:retry.nextAttemptAt!.toISOString(),processing_started_at:null}).eq("id",schedule.id);
+      const update=deliveryUnconfirmed?{status:"DELIVERY_UNCONFIRMED" as never,attempt_count:schedule.attempt_count,failure_reason:reason.slice(0,500),processed_at:new Date().toISOString(),processing_started_at:null}:{status:retry.terminal?"FAILED":"PENDING",attempt_count:retry.attemptCount,failure_reason:reason.slice(0,500),...(retry.terminal?{processed_at:new Date().toISOString(),processing_started_at:null}:{next_attempt_at:retry.nextAttemptAt!.toISOString(),processing_started_at:null})};
+      await admin.from("billing_email_schedules").update(update).eq("id",schedule.id);
     }
   }
   return Response.json({processed:(due.data??[]).length,sent,failed,skipped,deferred});
