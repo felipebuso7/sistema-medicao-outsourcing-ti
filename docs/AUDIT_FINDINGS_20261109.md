@@ -1,0 +1,36 @@
+# Auditoria técnica — achados e ações
+
+Data: 09/11/2026  
+Escopo: código, migrations, scripts, documentação e histórico Git local.
+
+## Achados confirmados
+
+| Severidade | Achado | Evidência | Impacto | Ação recomendada |
+|---|---|---|---|---|
+| P0 | Smoke E2E não foi executado nesta sessão | `qa:production` exige Supabase, chave publicável, chave secreta e conta QA | Fluxo BM/Sheets/e-mail/Fiscal ainda não possui evidência recente ponta a ponta | Executar em ambiente QA controlado |
+| P0 | Aplicação das migrations no Supabase real não foi confirmada | Apenas arquivos locais e histórico Git estão disponíveis | Código pode divergir do schema remoto | Consultar histórico remoto e registrar snapshot |
+| P0 | SMTP não está configurado no ambiente atual | `qa:env` reportou `SMTP_HOST`, `SMTP_USER` e `SMTP_PASSWORD` ausentes | Entrega de e-mail não pode ser validada | Configurar segredo em ambiente seguro e rodar `qa:email` |
+| P1 | Cron Milldesk está configurado, mas não há evidência de execução | `vercel.json` contém `0 9 * * *`; logs não foram acessados | Sincronização diária pode estar desativada ou falhando silenciosamente | Conferir logs Vercel e `inventory_imports` |
+| P1 | Fila assíncrona avançada está parcialmente documentada/ativada | Código possui claim/retry/quarentena; Plano Mestre ainda marca fila completa como futura | Risco de declarar maturidade sem teste de lote | Atualizar contrato da fila e testar lote de 100 BMs |
+| P1 | Auditoria npm não pôde ser repetida | registry respondeu `ENOTFOUND` | Estado atual de vulnerabilidades externas não foi revalidado | Reexecutar em ambiente com acesso ao registry |
+| P1 | Tabelas e páginas extensas permanecem condensadas em JSX | Inventário, Fiscal e Cadastros têm grandes blocos inline | Maior custo de manutenção e risco de regressão visual | Decompor por jornada após fechar gates financeiros |
+
+## Hipóteses que exigem teste antes de correção
+
+- O vínculo Milldesk → empresa/departamento pode ser sensível a diferenças de caixa/espaços em alguns caminhos de atualização; validar com fixture de nomes equivalentes antes de alterar a sincronização.
+- As lacunas numéricas entre migrations podem ser históricas e intencionais; não criar migrations “preenchendo” números sem confirmar o histórico remoto.
+- A configuração do cron em UTC equivale a 06:00 em Brasília apenas sob o fuso atual; confirmar política de horário de verão e timezone operacional da Vercel.
+
+## Itens auditados sem evidência de defeito
+
+- Não foram encontrados `TODO`, `FIXME` ou `HACK` críticos em rotas de negócio; ocorrências localizadas são comentários/documentação ou `console` de scripts operacionais.
+- O código possui proteção de idempotência, snapshots, reconciliação fiscal e cleanup compensatório conforme commits recentes.
+- O branch `main` está limpo e sincronizado com `origin/main` ao final da auditoria.
+
+## Ordem recomendada
+
+1. P0: migrations remotas, readiness e smoke autenticado.
+2. P0: validar reconciliação incluindo ajustes e link do Google Sheets nos e-mails.
+3. P1: confirmar cron Milldesk e SMTP.
+4. P1: teste de lote da fila assíncrona.
+5. P1/P2: decomposição de páginas e expansão do design system.
