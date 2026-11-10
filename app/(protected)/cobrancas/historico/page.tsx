@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { billingStatusLabel } from "@/features/billing/domain/billing-status-label";
 import { formatBrl } from "@/features/pricing/domain/pricing";
 import { createClient } from "@/lib/supabase/server";
 import { DiscardPeriodButton } from "@/components/billing/discard-period-button";
@@ -11,6 +10,7 @@ import { ForceFiscalButton } from "@/components/billing/force-fiscal-button";
 import { FiscalPreviewButton } from "@/components/fiscal/fiscal-preview-button";
 import { resolveCompanyBillingCycle } from "@/features/billing/domain/company-billing-cycle";
 import { PageHeader } from "@/components/layout/page-header";
+import { BillingStatusChip } from "@/components/billing/billing-status-chip";
 
 type Relation<T> = T | T[] | null;
 type Billing = {
@@ -92,7 +92,7 @@ export default async function BillingHistoryPage({ searchParams }: { searchParam
               <td className="hidden px-3 py-3 2xl:table-cell">{formatBrl(Number(billing.debits_amount))}</td>
               <td className="hidden px-3 py-3 2xl:table-cell">{formatBrl(Number(billing.credits_amount) + Number(billing.discount_amount))}</td>
               <td className="hidden px-3 py-3 font-bold xl:table-cell">{formatBrl(Number(billing.final_amount))}</td>
-              <td className="break-words px-3 py-3">{billingStatusLabel(billing.status)}</td>
+              <td className="break-words px-3 py-3"><BillingStatusChip status={billing.status}/></td>
               <td className="px-3 py-3"><Link className="inline-block max-w-full rounded-lg bg-[#0c2c3d] px-3 py-2 text-center text-xs font-bold leading-4 text-white" href={billing.status === "APPROVED" ? "/fiscal" : `/cobrancas/${billing.id}`}>{nextAction(billing.status)}</Link></td>
               <td className="sticky right-0 z-10 bg-white px-2 py-3 text-center shadow-[-4px_0_6px_-5px_rgba(15,23,42,0.45)]"><span className="inline-flex">{billing.status==="CANCELLED"?<HideCancelledBillingButton id={billing.id}/>:<CancelBillingForm id={billing.id} enabled={canDiscardBilling(billing.status)} compact defaultReason="BM descartado pelo usuário antes da conclusão do fechamento."/>}</span></td>
             </tr>;
