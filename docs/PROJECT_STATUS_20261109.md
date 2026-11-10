@@ -60,6 +60,7 @@ Referências: `docs/MASTER_PLAN.md`, `docs/MVP_SCOPE.md`, `docs/GO_LIVE_CHECKLIS
 - `pnpm qa:readiness` e `pnpm test`: bloqueados pelo ambiente sandbox ao tentar criar symlink no store do pnpm (`EPERM`); isso é limitação de execução local, não falha funcional comprovada.
 - Auditoria npm: registry indisponível (`ENOTFOUND`), sem resultado novo de vulnerabilidades.
 - Validação SMTP direta: retornou `CONFIG_MISSING` para `SMTP_HOST`; nenhuma variável SMTP estava presente, portanto o servidor não foi contatado.
+- O novo comando `pnpm qa:env` foi executado e identificou sete variáveis ausentes sem iniciar integrações.
 
 ### Depois — completar o MVP operacional
 

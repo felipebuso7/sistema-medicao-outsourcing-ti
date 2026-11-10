@@ -29,6 +29,7 @@ O repositório contém migrations numeradas até `059`, incluindo índices de pe
 - Readiness direto: bloqueado com segurança por `NEXT_PUBLIC_SUPABASE_URL` ausente.
 - SMTP direto: bloqueado com diagnóstico `CONFIG_MISSING` por `SMTP_HOST` ausente.
 - Smoke autenticado E2E: ainda não executado por ausência de ambiente/credenciais QA.
+- `pnpm qa:env`: disponível para validar pré-condições sem executar integrações; na sessão atual identificou sete variáveis ausentes.
 - Auditoria npm: sem resultado novo por indisponibilidade do registry.
 
 ## Rollback
