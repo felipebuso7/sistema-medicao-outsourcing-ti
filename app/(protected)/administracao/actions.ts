@@ -9,7 +9,7 @@ import { APP_ROLES, type UserContext } from "@/types/auth";
 import { templateSchema } from "@/features/email/template";
 import { getEmailConfiguration, getEmailProvider } from "@/features/email/email-provider";
 import { buildPlatformAccessEmail } from "@/features/email/platform-access-email";
-import { googleAccessToken, googleSheetDeliveryMessage } from "@/lib/google/sheets";
+import { googleAccessToken, googleSheetDeliveryMessage, testGoogleSheetsWriteAccess } from "@/lib/google/sheets";
 
 export type AdminState = { error?: string; success?: string; version?: number };
 const userSchema=z.object({userId:z.string().uuid(),name:z.string().trim().min(2).max(160),email:z.string().trim().email(),role:z.enum(APP_ROLES)});
@@ -167,9 +167,9 @@ export async function testGoogleSheetsConnection(_: AdminState): Promise<AdminSt
   const actor = await getCurrentUser();
   if (!canAdminister(actor)) return { error: "Acesso exclusivo de administradores." };
   try {
-    await googleAccessToken();
+      await testGoogleSheetsWriteAccess();
     await createAdminClient().from("audit_logs").insert({ user_id: actor.id, action: "GOOGLE_WORKSPACE_CONNECTION_TESTED", entity_type: "google_oauth_connections" });
-    return { success: "Conexão Google ativa: o token foi renovado com sucesso. O próximo envio criará a planilha privada do BM na conta conectada." };
+      return { success: "Conexão Google ativa: criação, edição e remoção de uma planilha de teste foram confirmadas. O envio de BM está pronto para usar a conta conectada." };
   } catch (error) {
     return { error: googleSheetDeliveryMessage(error) };
   }

@@ -43,6 +43,17 @@ export async function googleAccessToken(){
   }
   return payload.access_token;
 }
+export async function testGoogleSheetsWriteAccess() {
+  const token = await googleAccessToken();
+  const created = await googleFetch("https://sheets.googleapis.com/v4/spreadsheets", token, { method: "POST", body: JSON.stringify({ properties: { title: `[OneFlow] Teste de conexão ${Date.now()}` } }) });
+  const spreadsheetId = String(created.spreadsheetId ?? "");
+  if (!spreadsheetId) throw googleError("SHEETS_API", "O Google não retornou o identificador da planilha de teste.");
+  try {
+    await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/A1?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: [["OneFlow"]] }) });
+  } finally {
+    await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}`, token, { method: "DELETE" });
+  }
+}
 export async function googleFetch(url:string, token:string, init:RequestInit={}){
   let response: Response | null = null;
   let lastError: unknown = null;
