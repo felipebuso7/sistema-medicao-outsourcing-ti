@@ -14,6 +14,7 @@ import { FiscalPreviewButton } from "@/components/fiscal/fiscal-preview-button";
 import { extractCostCenter, extractItem, extractModel, extractPatrimony } from "@/lib/google/asset-field-format";
 import { BulkRevertFiscalForm } from "@/components/fiscal/bulk-revert-fiscal-form";
 import { BillingStatusChip } from "@/components/billing/billing-status-chip";
+import { PageHeader } from "@/components/layout/page-header";
 
 type FiscalRow = { id: string; billing_number: string; final_amount: string | number; companies: unknown; billing_units: unknown; billing_items: Array<{ count: number }> };
 type Batch = { id: string; batch_number: string; status: string; billing_count: number; asset_count: number; final_amount: string | number; snapshot_hash: string; created_at: string };
@@ -85,10 +86,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
   const detailAssets=!previewStale&&frozenAssets.length?frozenAssets.map(asset=>({billing_id:asset.billingId,hostname_snapshot:asset.hostname,serial_snapshot:asset.serial,employee_snapshot:asset.employee,patrimony_snapshot:asset.patrimony,model_snapshot:asset.model,final_amount:asset.finalAmount})):previewAssets;
 
   return <div className="mx-auto max-w-7xl space-y-6">
-    <section className="flex flex-wrap items-end justify-between gap-4">
-      <div><p className="text-xs font-bold uppercase tracking-wider text-[#ef762f]">Fiscal</p><h2 className="mt-2 text-2xl font-bold">Consolidado fiscal{periodCompanyName ? ` · ${periodCompanyName}` : ""}</h2><p className="mt-1 text-sm text-slate-500">{periodCompanyName ? "Consolidação exclusiva da empresa, com PDF e planilha Google para faturamento." : "Consolidação imutável dos boletins aprovados, PDF e planilha Google para faturamento."}</p></div>
-      {requestedPeriodId ? <Link href="/fiscal" className="rounded-lg border border-[#0b334f] px-4 py-2 text-sm font-bold text-[#0b334f]">Consultar outra competência</Link> : <form className="flex gap-2"><input className="rounded-lg border bg-white px-3 py-2 text-sm" name="competence" type="month" defaultValue={competence}/><button className="rounded-lg bg-[#0b334f] px-4 py-2 text-sm font-bold text-white">Consultar</button></form>}
-    </section>
+    <PageHeader eyebrow="Fiscal" title={`Consolidado fiscal${periodCompanyName ? ` · ${periodCompanyName}` : ""}`} description={periodCompanyName ? "Consolidação exclusiva da empresa, com PDF e planilha Google para faturamento." : "Consolidação imutável dos boletins aprovados, PDF e planilha Google para faturamento."} context={`Competência ${String(referenceMonth).padStart(2,"0")}/${referenceYear}`} action={requestedPeriodId ? <Link href="/fiscal" className="inline-flex min-h-11 items-center rounded-lg border border-[#0b334f] px-4 py-2 text-sm font-bold text-[#0b334f]">Consultar outra competência</Link> : <form className="flex min-h-11 gap-2"><input aria-label="Competência" className="rounded-lg border bg-white px-3 py-2 text-sm" name="competence" type="month" defaultValue={competence}/><button className="min-h-11 rounded-lg bg-[#0b334f] px-4 py-2 text-sm font-bold text-white">Consultar</button></form>}/>
 
     <section className="grid gap-4 sm:grid-cols-3">{[[finalized ? "Boletins faturados" : "Boletins aprovados", finalized && batch ? batch.billing_count : rows.length], ["Equipamentos", assets], ["Total geral", formatBrl(total)]].map(([label, value]) => <article className="rounded-xl border bg-white p-5" key={label}><span className="text-xs text-slate-500">{label}</span><strong className="mt-2 block text-2xl">{value}</strong></article>)}</section>
 
