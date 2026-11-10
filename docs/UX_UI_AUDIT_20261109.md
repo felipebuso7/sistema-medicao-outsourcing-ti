@@ -35,6 +35,16 @@ Auditoria estática do repositório, componentes e rotas protegidas, complementa
 - Tokens semânticos de superfície, outline, foco e estados.
 - `:focus-visible` global para teclado.
 - Atualização do teste administrativo para validar o novo teste real de escrita Google.
+- Cabeçalho contextual reutilizável aplicado à prévia de BM, Central de fechamento e Fiscal.
+- Chips semânticos de status aplicados à Central, detalhe do BM e prévia Fiscal.
+
+### Verificação da primeira jornada
+
+- [x] TypeScript.
+- [x] Lint dos arquivos alterados sem erros.
+- [x] Testes críticos de Fiscal, elegibilidade e health.
+- [x] `git diff --check`.
+- [ ] Inspeção visual autenticada em desktop/tablet/celular; a sessão Chrome/CDP disponível apresentou timeout.
 
 ## Próxima sequência
 
