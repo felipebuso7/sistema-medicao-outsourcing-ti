@@ -9,7 +9,7 @@ import { APP_ROLES, type UserContext } from "@/types/auth";
 import { templateSchema } from "@/features/email/template";
 import { getEmailConfiguration, getEmailProvider } from "@/features/email/email-provider";
 import { buildPlatformAccessEmail } from "@/features/email/platform-access-email";
-import { googleAccessToken, googleSheetDeliveryMessage, testGoogleSheetsWriteAccess } from "@/lib/google/sheets";
+import { googleSheetDeliveryMessage, testGoogleSheetsWriteAccess } from "@/lib/google/sheets";
 
 export type AdminState = { error?: string; success?: string; version?: number };
 const userSchema=z.object({userId:z.string().uuid(),name:z.string().trim().min(2).max(160),email:z.string().trim().email(),role:z.enum(APP_ROLES)});
