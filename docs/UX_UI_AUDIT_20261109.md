@@ -38,6 +38,14 @@ Auditoria estática do repositório, componentes e rotas protegidas, complementa
 - Cabeçalho contextual reutilizável aplicado à prévia de BM, Central de fechamento e Fiscal.
 - Chips semânticos de status aplicados à Central, detalhe do BM e prévia Fiscal.
 
+### Atualização 2026-11-09 — jornada Ajustes
+
+- Cabeçalho compartilhado aplicado à rota `/ajustes`, alinhado à hierarquia usada em BMs e Fiscal.
+- Formulário reorganizado em grupos semânticos: identificação do ativo, destino financeiro e tratamento financeiro.
+- Destino financeiro destacado para reforçar que o ajuste segue a empresa/obra selecionada, não o vínculo atual do inventário.
+- Adicionados `fieldset`/`legend`, descrição associada ao seletor e rótulo acessível do formulário, sem alterar actions ou regras de contabilização.
+- Verificação: TypeScript, ESLint da rota/componente e `git diff --check` aprovados; commit `8495104` publicado em `origin/main`.
+
 ### Verificação da primeira jornada
 
 - [x] TypeScript.
