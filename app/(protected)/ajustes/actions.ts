@@ -13,17 +13,22 @@ import { getCurrentUser } from "@/services/auth/get-current-user";
 export type AdjustmentState = { success?: string; error?: string };
 const schema = z.object({
   adjustmentDate: z.string(), billingCompetence: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Selecione uma competência válida."), assetId: z.string().uuid("Selecione um serial válido."), targetBillingUnitId: z.string().uuid("Selecione a empresa e a obra/departamento que receberão o ajuste."), type: z.enum(["DEBIT", "CREDIT", "REPLACEMENT", "EARLY_RETURN"]),
-  reason: z.string().trim().min(2).max(160), description: z.string().trim().max(2_000), amount: z.string(),
+  reason: z.string().trim().min(2).max(160), description: z.string().trim().max(2_000), amount: z.string(), effectiveDate: z.string().nullable().optional(),
 }).superRefine((value, context) => {
   try { competenceFromIsoDate(value.adjustmentDate); } catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["adjustmentDate"], message: error instanceof Error ? error.message : "Data inválida." }); }
   try { if (value.billingCompetence < competenceFromIsoDate(value.adjustmentDate)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["billingCompetence"], message: "Selecione a competência do mês atual ou de um mês futuro." }); } catch { /* date issue is reported above */ }
   if (value.type !== "EARLY_RETURN") try { parseBrlInput(value.amount); } catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["amount"], message: error instanceof Error ? error.message : "Valor inválido." }); }
+  if (value.type === "EARLY_RETURN") {
+    if (!value.effectiveDate || !/^\d{4}-\d{2}-\d{2}$/.test(value.effectiveDate)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["effectiveDate"], message: "Informe a data de devolução." });
+    else try { competenceFromIsoDate(value.effectiveDate); } catch (error) { context.addIssue({ code: z.ZodIssueCode.custom, path: ["effectiveDate"], message: error instanceof Error ? error.message : "Data de devolução inválida." }); }
+  }
+  if (value.type !== "EARLY_RETURN" && value.effectiveDate) context.addIssue({ code: z.ZodIssueCode.custom, path: ["effectiveDate"], message: "A data de devolução só se aplica a devolução antecipada." });
 });
 
 export async function createAdjustment(_: AdjustmentState, formData: FormData): Promise<AdjustmentState> {
   const user = await getCurrentUser();
   if (!user || !user.roles.some((role) => role === "ADMIN" || role === "TI_BILLING")) return { error: "Perfil sem permissão." };
-  const parsed = schema.safeParse({ adjustmentDate: formData.get("adjustmentDate"), billingCompetence: formData.get("billingCompetence"), assetId: formData.get("assetId"), targetBillingUnitId: formData.get("targetBillingUnitId"), type: formData.get("type"), reason: formData.get("reason"), description: formData.get("description") ?? "", amount: formData.get("amount") });
+  const parsed = schema.safeParse({ adjustmentDate: formData.get("adjustmentDate"), billingCompetence: formData.get("billingCompetence"), assetId: formData.get("assetId"), targetBillingUnitId: formData.get("targetBillingUnitId"), type: formData.get("type"), reason: formData.get("reason"), description: formData.get("description") ?? "", amount: formData.get("amount"), effectiveDate: formData.get("effectiveDate") || null });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   const data = parsed.data;
   const supabase = await createClient();
@@ -65,22 +70,24 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
 
   let amount = data.type === "EARLY_RETURN" ? null : parseBrlInput(data.amount);
   if (data.type === "EARLY_RETURN") {
-    if (data.adjustmentDate < targetPeriod.start_date || data.adjustmentDate > targetPeriod.end_date) return { error: "A data de devolução precisa estar dentro do período de faturamento em que será calculada." };
-    if (!asset.delivered_at || asset.delivered_at > data.adjustmentDate) return { error: "A devolução não pode ocorrer antes da data de entrega do ativo." };
+    const returnDate = data.effectiveDate!;
+    if (returnDate < targetPeriod.start_date || returnDate > targetPeriod.end_date) return { error: "A data de devolução precisa estar dentro do período de faturamento em que será calculada." };
+    if (!asset.delivered_at || asset.delivered_at > returnDate) return { error: "A devolução não pode ocorrer antes da data de entrega do ativo." };
     const pricingResult = await supabase.from("pricing_rules").select("id,asset_type_id,billing_enabled,monthly_price,effective_from,effective_to").eq("asset_type_id", asset.asset_type_id).lte("effective_from", targetPeriod.end_date).or(`effective_to.is.null,effective_to.gte.${targetPeriod.start_date}`);
     if (pricingResult.error) return { error: "Não foi possível localizar o valor vigente do ativo para calcular a devolução." };
     const pricing = selectPeriodPricing((pricingResult.data ?? []).map((row) => ({ id: row.id, assetTypeId: row.asset_type_id, billingEnabled: row.billing_enabled, monthlyPriceCents: row.monthly_price ? decimalToCents(row.monthly_price) : 0, effectiveFrom: row.effective_from, effectiveTo: row.effective_to })), targetPeriod.start_date, targetPeriod.end_date).get(asset.asset_type_id);
     if (!pricing?.billingEnabled || pricing.pricingIssue || !pricing.monthlyPriceCents) return { error: "O ativo não possui uma política comercial válida para calcular a devolução antecipada." };
-    const unusedDays = Math.max(0, Math.round((Date.parse(`${targetPeriod.end_date}T00:00:00Z`) - Date.parse(`${data.adjustmentDate}T00:00:00Z`)) / 86_400_000));
+    const unusedDays = Math.max(0, Math.round((Date.parse(`${targetPeriod.end_date}T00:00:00Z`) - Date.parse(`${returnDate}T00:00:00Z`)) / 86_400_000));
     const totalDays = Math.round((Date.parse(`${targetPeriod.end_date}T00:00:00Z`) - Date.parse(`${targetPeriod.start_date}T00:00:00Z`)) / 86_400_000) + 1;
     amount = (roundHalfUpRatio(pricing.monthlyPriceCents, unusedDays, totalDays) / 100).toFixed(2);
     if (Number(amount) <= 0) return { error: "A devolução ocorreu no último dia do período; não há dias não utilizados para creditar." };
   }
-  const datePtBr = data.adjustmentDate.split("-").reverse().join("/");
-  const description = `[DATA_AJUSTE:${data.adjustmentDate}] ${data.description || data.reason}`;
+  const effectiveDateForRecord = data.type === "EARLY_RETURN" ? data.effectiveDate! : data.adjustmentDate;
+  const datePtBr = effectiveDateForRecord.split("-").reverse().join("/");
+  const description = `[DATA_AJUSTE:${effectiveDateForRecord}] ${data.description || data.reason}`;
   const inserted = await supabase.from("billing_adjustments").insert({
     billing_period_id: targetPeriod.id, company_id: target.company_id, billing_unit_id: target.id, asset_id: asset.id,
-    scope: "ASSET", type: data.type, reason: data.reason, description, amount, quantity: 1, effective_date: data.type === "EARLY_RETURN" ? data.adjustmentDate : null,
+    scope: "ASSET", type: data.type, reason: data.reason, description, amount, quantity: 1, effective_date: data.type === "EARLY_RETURN" ? data.effectiveDate : null,
     created_by: user.id, status: "DRAFT",
   }).select("id").single();
   if (inserted.error || !inserted.data) return { error: "Não foi possível salvar o ajuste." };

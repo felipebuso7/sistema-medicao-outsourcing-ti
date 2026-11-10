@@ -113,3 +113,12 @@ O smoke autentica uma conta de QA por magic link e consulta rotas/API; não deve
 O script apenas executa `transport.verify()`; ele não envia e-mail.
 
 Nenhum segredo deve ser colocado em arquivos versionados, saída de terminal ou documentação.
+
+## Atualização — devolução antecipada — 10/11/2026
+
+- A tela de Ajustes agora separa a data do lançamento da **Data de devolução**.
+- Para `EARLY_RETURN`, o backend valida a data como calendário real, calcula o crédito dos dias não utilizados, grava `effective_date` e mantém o destino financeiro manual (empresa e obra/departamento).
+- O carregamento de BM e Fiscal já utiliza o ajuste por ativo e os snapshots de empresa, obra e serial; não foi necessária nova migration nesta alteração porque a coluna e as regras de `effective_date` já existiam.
+- Validação local: 26 testes financeiros/BM/Fiscal/PDF aprovados e TypeScript aprovado.
+- Não foi realizada publicação remota nesta alteração.
+- Build de produção (`npm run build`) concluído com sucesso em 10/11/2026, incluindo as rotas protegidas `/ajustes`, `/cobrancas` e `/fiscal`.

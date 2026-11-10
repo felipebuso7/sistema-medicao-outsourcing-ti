@@ -28,6 +28,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
   const [searching, setSearching] = useState(false);
   const [targetSelection, setTargetSelection] = useState<{ assetId: string; billingUnitId: string } | null>(null);
   const [type, setType] = useState("DEBIT");
+  const [effectiveDate, setEffectiveDate] = useState(todayValue());
   useEffect(() => {
     const query = serial.trim();
     if (query.length < 2 || (selected && (selected.serial === query || selected.hostname === query))) return;
@@ -47,7 +48,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
   const defaultTargetId = selected ? targets.find((target) => target.companyName === selected.companyName && target.billingUnitName === selected.billingUnitName)?.id ?? "" : "";
   const targetBillingUnitId = targetSelection?.assetId === selected?.id ? targetSelection?.billingUnitId ?? "" : defaultTargetId;
   const selectedTarget = targets.find((target) => target.id === targetBillingUnitId) ?? null;
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  const today = todayValue();
   const [todayYear, todayMonth] = today.split("-").map(Number);
   const nextMonth = new Date(Date.UTC(todayYear, todayMonth, 1));
   const suggestedCompetence = `${nextMonth.getUTCFullYear()}-${String(nextMonth.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -74,7 +75,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
     <fieldset className="grid gap-4 md:grid-cols-3">
       <legend className="sr-only">Tratamento financeiro</legend>
       <label className="grid gap-1 text-xs font-bold text-slate-600">Tratamento financeiro<select className={field} name="type" value={type} onChange={(event) => setType(event.target.value)}><option value="DEBIT">Débito — soma à locação (reparo, avaria)</option><option value="CREDIT">Crédito — abatimento da locação</option><option value="REPLACEMENT">Roubo/perda — cobra somente a reposição</option><option value="EARLY_RETURN">Devolução antecipada — pró-rata automático</option></select></label>
-      {type === "EARLY_RETURN" ? <><input type="hidden" name="amount" value="1"/><div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs text-sky-900 md:col-span-2"><strong className="block">Valor calculado automaticamente</strong>O sistema creditará os dias não utilizados a partir da data de devolução e interromperá a cobrança nas próximas competências.</div></> : <label className="grid gap-1 text-xs font-bold text-slate-600">Valor<input className={field} name="amount" required inputMode="decimal" placeholder="Ex.: 199,00"/></label>}
+      {type === "EARLY_RETURN" ? <><input type="hidden" name="amount" value="1"/><label className="grid gap-1 text-xs font-bold text-slate-600">Data de devolução<input className={field} name="effectiveDate" type="date" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} required aria-describedby="early-return-help"/><span id="early-return-help" className="font-normal text-slate-500">O pró-rata será calculado do início da competência até esta data, e as competências seguintes deixarão de cobrar o ativo.</span></label><div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs text-sky-900 md:col-span-2"><strong className="block">Valor calculado automaticamente</strong>O sistema creditará os dias não utilizados a partir da data de devolução e interromperá a cobrança nas próximas competências.</div></> : <label className="grid gap-1 text-xs font-bold text-slate-600">Valor<input className={field} name="amount" required inputMode="decimal" placeholder="Ex.: 199,00"/></label>}
       <label className="grid gap-1 text-xs font-bold text-slate-600">Motivo<input className={field} name="reason" required minLength={2} maxLength={160} placeholder="Ex.: avaria ou abatimento"/></label>
       <label className="grid gap-1 text-xs font-bold text-slate-600 md:col-span-3">Observação adicional (opcional)<textarea className={field} name="description" placeholder="Detalhes e evidências do lançamento" rows={2}/></label>
     </fieldset>
@@ -84,5 +85,7 @@ export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
     </div>
   </form>;
 }
+
+function todayValue() { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date()); }
 
 function Data({ label, value }: { label: string; value: string }) { return <div><span className="font-bold uppercase tracking-wide text-emerald-700">{label}</span><strong className="mt-1 block text-sm text-slate-800">{value}</strong></div>; }
