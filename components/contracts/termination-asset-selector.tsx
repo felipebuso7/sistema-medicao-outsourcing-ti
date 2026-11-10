@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { Calculator, LoaderCircle, Save } from "lucide-react";
 import { calculateContractTerminationTimeline } from "@/features/contracts/domain/contract-termination-timeline";
 import { saveTerminationTimelineBatch, type TerminationTimelineState } from "@/app/(protected)/rescisao/actions";
@@ -32,8 +32,6 @@ export function TerminationAssetSelector({ contractId, companyName, contractRefe
   function toggleAll() { setSelected(allSelected ? [] : assets.map((asset) => asset.id)); setShowResult(false); }
   const temporalResults = results.filter((result): result is Extract<TemporalResult, { timeline: ReturnType<typeof calculateContractTerminationTimeline> }> => "timeline" in result);
   const totalRemainingDays = temporalResults.reduce((total, result) => total + result.timeline.remainingContractDaysAtReturn, 0);
-
-  useEffect(() => { if (state.success) setShowResult(true); }, [state.success]);
 
   return <form action={saveAction} className="overflow-hidden rounded-xl border border-violet-200 bg-white">
     <input type="hidden" name="contractId" value={contractId}/>
