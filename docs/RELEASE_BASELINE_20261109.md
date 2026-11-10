@@ -30,6 +30,7 @@ O repositório contém migrations numeradas até `059`, incluindo índices de pe
 - SMTP direto: bloqueado com diagnóstico `CONFIG_MISSING` por `SMTP_HOST` ausente.
 - Smoke autenticado E2E: ainda não executado por ausência de ambiente/credenciais QA.
 - `pnpm qa:env`: disponível para validar pré-condições sem executar integrações; na sessão atual identificou sete variáveis ausentes.
+- `pnpm qa:migrations`: 58 arquivos locais até `059`, sem duplicidades; lacunas históricas não equivalem a migrations ausentes no banco.
 - Auditoria npm: sem resultado novo por indisponibilidade do registry.
 
 ## Rollback

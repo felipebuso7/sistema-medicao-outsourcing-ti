@@ -61,6 +61,7 @@ Referências: `docs/MASTER_PLAN.md`, `docs/MVP_SCOPE.md`, `docs/GO_LIVE_CHECKLIS
 - Auditoria npm: registry indisponível (`ENOTFOUND`), sem resultado novo de vulnerabilidades.
 - Validação SMTP direta: retornou `CONFIG_MISSING` para `SMTP_HOST`; nenhuma variável SMTP estava presente, portanto o servidor não foi contatado.
 - O novo comando `pnpm qa:env` foi executado e identificou sete variáveis ausentes sem iniciar integrações.
+- O comando `pnpm qa:migrations` encontrou 58 migrations locais até `059`, sem duplicidades e com 36 lacunas históricas de sequência; a aplicação no Supabase de produção continua não verificada.
 
 ### Depois — completar o MVP operacional
 
