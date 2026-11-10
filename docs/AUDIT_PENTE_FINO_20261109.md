@@ -19,31 +19,34 @@ Não foi encontrado bloqueio crítico confirmado durante esta rodada.
    - Impacto: tempo de resposta e risco de falha parcial conforme o número de BMs crescer.
    - Recomendação: um job por BM, claim atômico, retentativa, dead-letter e progresso consultável.
 
-2. **Atualização de usuário possui duas fronteiras.** Auth do Supabase e dados de perfil/papel não compartilham a mesma transação. A parte de perfil/papel já é atômica; falha do Auth ainda exige reconciliação manual.
+2. **Há um agendamento histórico falho sem evidência de entrega.** O único registro `FAILED` atual pertence a um BM já cancelado e não possui `email_log`. Não há evidência de impacto em competência ativa, mas o caso exige reconciliação operacional antes de qualquer reenvio.
+   - Recomendação: estado `DELIVERY_UNCONFIRMED`, tela de reconciliação e bloqueio de reenvio automático para BMs cancelados.
+
+3. **Atualização de usuário possui duas fronteiras.** Auth do Supabase e dados de perfil/papel não compartilham a mesma transação. A parte de perfil/papel já é atômica; falha do Auth ainda exige reconciliação manual.
    - Impacto: possibilidade residual de e-mail atualizado com papel não atualizado.
    - Recomendação: saga com compensação e tela de reconciliação administrativa.
 
 ### P2 — banco e integridade
 
-3. **Reconciliação financeira semântica deve ser persistida.** Ajuste vinculado a item e ajuste fora de item têm efeitos diferentes. Somar todos os `total_snapshot` diretamente ao total do BM produz falso positivo em alguns históricos.
+4. **Reconciliação financeira semântica deve ser persistida.** Ajuste vinculado a item e ajuste fora de item têm efeitos diferentes. Somar todos os `total_snapshot` diretamente ao total do BM produz falso positivo em alguns históricos.
    - Recomendação: gravar contribuição financeira efetiva por ajuste e snapshot final do BM; bloquear o lote fiscal quando o snapshot divergir.
 
-4. **Migrações agora estão reconciliadas.** O histórico remoto foi alinhado até a 058 após verificar os objetos e aplicar a 056 ausente. O próximo ciclo deve usar `db push` normal, sem SQL manual.
+5. **Migrações agora estão reconciliadas.** O histórico remoto foi alinhado até a 058 após verificar os objetos e aplicar a 056 ausente. O próximo ciclo deve usar `db push` normal, sem SQL manual.
 
 ### P2 — web e segurança
 
-5. **Cabeçalhos HTTP de proteção estão ativos.** HSTS, nosniff, frame protection, referrer policy e permissions policy foram publicados e verificados no domínio oficial.
+6. **Cabeçalhos HTTP de proteção estão ativos.** HSTS, nosniff, frame protection, referrer policy e permissions policy foram publicados e verificados no domínio oficial.
 
-6. **Dependências.** A auditoria atual reporta somente vulnerabilidades moderadas transitivas. Devem ser reavaliadas em cada release, especialmente no caminho de geração XLSX/PDF.
+7. **Dependências.** A auditoria atual reporta somente vulnerabilidades moderadas transitivas. Devem ser reavaliadas em cada release, especialmente no caminho de geração XLSX/PDF.
 
 ### P2 — UI/UX
 
-7. **Feedback de processamento está consistente na maioria dos fluxos.** Botões críticos possuem estado pendente, ícone ou texto de progresso e mensagens de sucesso/erro.
+8. **Feedback de processamento está consistente na maioria dos fluxos.** Botões críticos possuem estado pendente, ícone ou texto de progresso e mensagens de sucesso/erro.
 
-8. **Manutenibilidade visual.** Há muitos componentes JSX compactados em uma única linha. Isso não é defeito visual confirmado, mas aumenta a probabilidade de inconsistência de espaçamento, acessibilidade e regressões.
+9. **Manutenibilidade visual.** Há muitos componentes JSX compactados em uma única linha. Isso não é defeito visual confirmado, mas aumenta a probabilidade de inconsistência de espaçamento, acessibilidade e regressões.
    - Recomendação: extrair componentes de formulário, tabela, estado vazio, alerta e ação perigosa para uma biblioteca visual interna.
 
-9. **Homologação visual ainda necessária.** Esta rodada foi estática; não comprova responsividade em dispositivos reais, contraste medido, foco de teclado, leitor de tela ou comportamento em telas muito longas.
+10. **Homologação visual ainda necessária.** Esta rodada foi estática; não comprova responsividade em dispositivos reais, contraste medido, foco de teclado, leitor de tela ou comportamento em telas muito longas.
 
 ## Pontos positivos
 
