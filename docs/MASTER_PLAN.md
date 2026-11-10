@@ -4,6 +4,8 @@ Versão: 1.0
 Data: 09/11/2026  
 Escopo: evolução segura do OneFlow sem alterar competências, BMs ou faturamentos já encerrados.
 
+> **Referência de estado atual:** a execução e as evidências posteriores a esta versão são acompanhadas em [`docs/PROJECT_STATUS_20261109.md`](./PROJECT_STATUS_20261109.md). Este Plano Mestre permanece como baseline de escopo e princípios; o documento de status não substitui decisões de negócio nem declara aceites sem verificação.
+
 ## 1. Objetivo
 
 Manter o OneFlow como sistema confiável de contabilização de locações, geração de BMs, comunicação com clientes, consolidação fiscal e integração operacional, com rastreabilidade financeira e capacidade de crescimento.
