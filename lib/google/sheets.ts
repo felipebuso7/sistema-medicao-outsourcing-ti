@@ -75,10 +75,10 @@ export async function shareGoogleReadOnly(spreadsheetId:string,token:string,reci
 }
 
 async function billingDetailSheetId(spreadsheetId: string, token: string) {
-  const metadata = await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties(sheetId,title,sheetType)`, token);
-  const sheets = (metadata.sheets as Array<{ properties?: { sheetId?: number; title?: string; sheetType?: string } }> | undefined) ?? [];
+  const metadata = await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties(sheetId,title,sheetType,gridProperties),sheets(data.rowData.values.effectiveValue)`, token);
+  const sheets = (metadata.sheets as Array<{ properties?: { sheetId?: number; title?: string; sheetType?: string; gridProperties?: unknown } }> | undefined) ?? [];
   const detail = sheets.find((sheet) => sheet.properties?.title === "Detalhamento" && sheet.properties.sheetType === "GRID");
-  if (detail?.properties?.sheetId === undefined) throw googleError("GOOGLE", "A planilha do BM foi criada sem uma aba de detalhamento compatível para formatação.");
+  if (detail?.properties?.sheetId === undefined || !detail.properties.gridProperties) throw googleError("GOOGLE", "A planilha do BM foi criada sem uma aba de detalhamento compatível para formatação.");
   return detail.properties.sheetId;
 }
 
@@ -87,8 +87,6 @@ async function formatBillingGoogleSheet(spreadsheetId: string, token: string, ro
   const sheetId = await billingDetailSheetId(spreadsheetId, token);
   const lastRowIndex = rowCount - 1;
   const requests = [
-    { unmergeCells: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 } } },
-    { mergeCells: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, mergeType: "MERGE_ALL" } },
     { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: rowCount, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { textFormat: { fontFamily: "Poppins" } } }, fields: "userEnteredFormat.textFormat.fontFamily" } },
     { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .2, green: .2, blue: .2 }, horizontalAlignment: "CENTER", textFormat: { fontFamily: "Poppins", bold: true, fontSize: 14, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,horizontalAlignment,textFormat)" } },
     { repeatCell: { range: { sheetId, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 16 }, cell: { userEnteredFormat: { backgroundColor: { red: .9, green: .9, blue: .9 }, textFormat: { fontFamily: "Poppins", bold: true, foregroundColor: { red: .12, green: .12, blue: .12 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } },
