@@ -68,3 +68,9 @@ Auditoria estática do repositório, componentes e rotas protegidas, complementa
 - Agrupamento “Comercial”, “Contratos” e “Cadastros”.
 - Densidade ideal das tabelas de BM e Fiscal.
 - Nome “GINTEGRAL” versus “OneFlow” na navegação e cabeçalho.
+
+## Atualizações transversais posteriores
+
+- `PageHeader` recebeu `aria-label` contextual (`5dad73f`).
+- `BillingStatusChip` passou a expor o estado via `aria-label`, sem depender apenas de cor (`c3ff239`).
+- `EmptyState` passou a anunciar mudanças com `role="status"` e `aria-live="polite"` (`8fac5c7`).
