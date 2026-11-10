@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { googleAccessToken, googleFetch, shareGoogleReadOnly } from "@/lib/google/sheets";
+import { deleteGoogleSpreadsheet, googleAccessToken, googleFetch, shareGoogleReadOnly } from "@/lib/google/sheets";
 import { extractCostCenter, extractItem, extractModel, extractPatrimony, formatBrazilDate } from "@/lib/google/asset-field-format";
 
 const project = (value: string) => value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1]?.trim() ?? value;
@@ -102,6 +102,6 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}:batchUpdate`, token, { method: "POST", body: JSON.stringify({ requests }) });
   await shareGoogleReadOnly(id, token, input.recipients);
   const saved = await admin.from("fiscal_google_sheets").insert({ fiscal_batch_id: input.batchId, spreadsheet_id: id, spreadsheet_url: url, title, created_by: input.actorId });
-  if (saved.error) throw new Error("Planilha fiscal criada, mas não foi possível salvar o link.");
+  if (saved.error) { try { await deleteGoogleSpreadsheet(id, token); } catch { /* limpeza compensatória é best-effort */ } throw new Error("Planilha fiscal criada, mas não foi possível salvar o link."); }
   return { id, url };
 }

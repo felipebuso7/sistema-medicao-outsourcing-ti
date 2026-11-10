@@ -54,6 +54,9 @@ export async function testGoogleSheetsWriteAccess() {
     await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}`, token, { method: "DELETE" });
   }
 }
+export async function deleteGoogleSpreadsheet(spreadsheetId: string, token: string) {
+  await googleFetch(`https://www.googleapis.com/drive/v3/files/${spreadsheetId}`, token, { method: "DELETE" });
+}
 export async function googleFetch(url:string, token:string, init:RequestInit={}){
   const method = (init.method ?? "GET").toUpperCase();
   const retryable = ["GET", "HEAD", "PUT", "PATCH", "DELETE"].includes(method);
@@ -142,5 +145,7 @@ export async function createOrGetBillingGoogleSheet(input:{billingId:string;acto
   const totalRow=["TOTAL","","","","","","","","","","",`=SUM(L3:L${rows.length+2})`,"","","",`=SUM(P3:P${rows.length+2})`];
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/Detalhamento!A1:P${rows.length+3}?valueInputOption=USER_ENTERED`,token,{method:"PUT",body:JSON.stringify({values:[[title],headers,...rows,totalRow]})});
   await formatBillingGoogleSheet(spreadsheetId,token,rows.length+3);
-  const saved=await admin.from("billing_google_sheets").insert({billing_id:input.billingId,spreadsheet_id:spreadsheetId,spreadsheet_url:url,title,created_by:input.actorId});if(saved.error)throw new Error("Planilha criada, mas não foi possível registrar o link no BM.");return {url,id:spreadsheetId};
+  const saved=await admin.from("billing_google_sheets").insert({billing_id:input.billingId,spreadsheet_id:spreadsheetId,spreadsheet_url:url,title,created_by:input.actorId});
+  if(saved.error){try{await deleteGoogleSpreadsheet(spreadsheetId,token);}catch{ /* limpeza compensatória é best-effort */ }throw new Error("Planilha criada, mas não foi possível registrar o link no BM.");}
+  return {url,id:spreadsheetId};
 }
