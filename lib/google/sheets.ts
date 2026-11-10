@@ -44,7 +44,18 @@ export async function googleAccessToken(){
   return payload.access_token;
 }
 export async function googleFetch(url:string, token:string, init:RequestInit={}){
-  const response=await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...init.headers},cache:"no-store"});
+  let response: Response | null = null;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(url,{...init,headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...init.headers},cache:"no-store"});
+      if (response.status !== 429 && response.status < 500) break;
+    } catch (error) {
+      lastError = error;
+    }
+    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));
+  }
+  if (!response) throw googleError("GOOGLE", `Não foi possível conectar ao Google após 3 tentativas${lastError instanceof Error ? `: ${lastError.message.slice(0,160)}` : "."}`);
   const raw=await response.text();
   if(!response.ok){
     let detail="";
