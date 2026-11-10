@@ -26,6 +26,7 @@ Escopo: código, migrations, scripts, documentação e histórico Git local.
 - Não foram encontrados `TODO`, `FIXME` ou `HACK` críticos em rotas de negócio; ocorrências localizadas são comentários/documentação ou `console` de scripts operacionais.
 - O código possui proteção de idempotência, snapshots, reconciliação fiscal e cleanup compensatório conforme commits recentes.
 - O branch `main` está limpo e sincronizado com `origin/main` ao final da auditoria.
+- Foram executados 30 testes de domínio relacionados a Ajustes, motor de cobrança e prévia (`4 + 15 + 11`), todos aprovados. O Vitest exibiu apenas um timeout ao encerrar o processo interno após os testes, sem falha nos casos executados.
 
 ## Ordem recomendada
 
