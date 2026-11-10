@@ -15,6 +15,13 @@ Escopo: código, migrations, scripts, documentação e histórico Git local.
 | P1 | Auditoria npm não pôde ser repetida | registry respondeu `ENOTFOUND` | Estado atual de vulnerabilidades externas não foi revalidado | Reexecutar em ambiente com acesso ao registry |
 | P1 | Tabelas e páginas extensas permanecem condensadas em JSX | Inventário, Fiscal e Cadastros têm grandes blocos inline | Maior custo de manutenção e risco de regressão visual | Decompor por jornada após fechar gates financeiros |
 
+### Correção aplicada durante a auditoria
+
+- O conector Milldesk rejeitava registros legados quando campos opcionais eram omitidos pelo payload. A causa foi confirmada no schema Zod: campos que aceitavam `undefined` não estavam configurados como opcionais/default.
+- A correção normaliza os campos ausentes para `null` e preserva a data convencional `2000-01-01` para datas vazias ou inválidas.
+- Evidência: teste específico do provider passou 4/4; suíte completa passou 48/48 arquivos e 229/229 testes.
+- Commits: `803fede` e `082eaba`.
+
 ## Hipóteses que exigem teste antes de correção
 
 - O vínculo Milldesk → empresa/departamento pode ser sensível a diferenças de caixa/espaços em alguns caminhos de atualização; validar com fixture de nomes equivalentes antes de alterar a sincronização.
