@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 const directory = join(process.cwd(), "supabase", "migrations");
 const files = readdirSync(directory).filter((file) => /^\d+_.+\.sql$/.test(file)).sort();
-const entries = files.map((file) => ({ file, number: Number(file.match(/^\d+/)?.[0]) }));
+const entries = files.map((file) => ({ file, number: Number(file.match(/^\d{8}(\d{4})_/)?.[1]) }));
 const duplicates = entries.filter((entry, index) => entries.findIndex((candidate) => candidate.number === entry.number) !== index);
 const numbers = [...new Set(entries.map((entry) => entry.number))].sort((a, b) => a - b);
 
