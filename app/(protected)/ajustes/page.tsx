@@ -4,6 +4,7 @@ import { AdjustmentRowActions } from "@/components/adjustments/adjustment-row-ac
 import { formatBrl } from "@/features/pricing/domain/pricing";
 import { hasSupabaseEnvironment } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { PageHeader } from "@/components/layout/page-header";
 
 type Relation<T> = T | T[] | null;
 type AdjustmentTarget = { id: string; companyId: string; companyName: string; billingUnitName: string; active: boolean; billingEnabled: boolean };
@@ -24,7 +25,7 @@ export default async function AdjustmentsPage() {
   }
 
   return <div className="mx-auto max-w-7xl space-y-6">
-    <section><p className="text-xs font-bold uppercase tracking-[.18em] text-[#ef762f]">Boletim de medição</p><h2 className="mt-2 text-2xl font-bold">Créditos e débitos por ativo</h2><p className="mt-1 text-sm text-slate-500">Localize pelo serial; empresa, obra, responsável e equipamento são preenchidos pelo inventário Milldesk.</p></section>
+    <PageHeader eyebrow="Boletim de medição" title="Créditos e débitos por ativo" description="Registre ajustes financeiros com destino explícito por empresa e obra/departamento. O inventário Milldesk preenche o contexto do ativo." />
     {configured ? <AdjustmentForm targets={targets}/> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">Conecte o Supabase para registrar ajustes.</div>}
     <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full min-w-[1000px] text-left text-xs"><thead className="bg-slate-50"><tr>{["Data", "Competência do BM", "Serial / ativo", "Responsável", "Lançamento", "Motivo", "Valor", "Status", "Ação"].map((label) => <th className="px-4 py-3" key={label}>{label}</th>)}</tr></thead><tbody>{adjustments.length ? adjustments.map((adjustment) => {
       const period = related(adjustment.billing_periods), asset = related(adjustment.assets), eventDate = adjustment.description.match(/\[DATA_AJUSTE:(\d{4}-\d{2}-\d{2})\]/)?.[1];
