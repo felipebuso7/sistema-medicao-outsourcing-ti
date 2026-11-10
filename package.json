@@ -17,7 +17,8 @@
     "sync:inventory": "tsx scripts/sync-inventory.ts",
     "qa:production": "tsx scripts/qa-production-smoke.ts",
     "qa:email": "tsx scripts/qa-email-transport.ts",
-    "qa:readiness": "tsx scripts/audit-production-readiness.ts"
+    "qa:readiness": "tsx scripts/audit-production-readiness.ts",
+    "qa:env": "tsx scripts/check-readiness-env.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.5",
