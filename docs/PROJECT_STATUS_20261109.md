@@ -81,3 +81,32 @@ Referências: `docs/MASTER_PLAN.md`, `docs/MVP_SCOPE.md`, `docs/GO_LIVE_CHECKLIS
 - Coordenador: consolidar pareceres, escolher a próxima entrega, integrar código e executar gates.
 
 Nenhuma tarefa deve declarar conclusão somente por existência de código; cada item precisa de evidência de execução ou teste compatível com seu critério de aceite.
+
+## Pré-condições para a próxima validação controlada
+
+### Readiness do banco
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `SUPABASE_SECRET_KEY`
+
+O script é somente leitura e consulta inventário, preços, unidades, contatos, BMs e fila de e-mail.
+
+### Smoke autenticado de produção
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SECRET_KEY`
+- `QA_ADMIN_EMAIL`
+
+O smoke autentica uma conta de QA por magic link e consulta rotas/API; não deve ser executado com uma conta operacional sem aprovação.
+
+### Validação SMTP
+
+- `SMTP_HOST`
+- `SMTP_USER`
+- `SMTP_PASSWORD`
+- opcionalmente `SMTP_PORT` e `SMTP_SECURE`
+
+O script apenas executa `transport.verify()`; ele não envia e-mail.
+
+Nenhum segredo deve ser colocado em arquivos versionados, saída de terminal ou documentação.
