@@ -4,10 +4,18 @@
   --background: #f5f7f9;
   --foreground: #142b38;
   --surface: #ffffff;
+  --surface-container: #eef3f5;
+  --surface-container-high: #e5ecef;
   --line: #dce5e9;
+  --outline: #80919a;
   --muted: #6f818b;
   --brand: #0c2c3d;
+  --on-brand: #ffffff;
   --accent: #ef762f;
+  --on-accent: #ffffff;
+  --success: #147d4d;
+  --error: #b3261e;
+  --focus: #1a73e8;
 }
 
 * { box-sizing: border-box; }
@@ -20,6 +28,10 @@ body {
 }
 button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 72%, transparent);
+  outline-offset: 2px;
+}
 button {
   transition: transform 150ms ease, box-shadow 150ms ease, opacity 150ms ease, filter 150ms ease;
 }
