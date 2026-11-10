@@ -18,7 +18,7 @@ export type AdjustmentAsset = {
 export type AdjustmentTarget = { id: string; companyId: string; companyName: string; billingUnitName: string; active: boolean; billingEnabled: boolean };
 
 const initial: AdjustmentState = {};
-const field = "rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-[#ef762f]";
+const field = "min-h-11 rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-[#ef762f]";
 
 export function AdjustmentForm({ targets }: { targets: AdjustmentTarget[] }) {
   const [state, action, pending] = useActionState(createAdjustment, initial);
