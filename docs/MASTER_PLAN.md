@@ -54,18 +54,19 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 
 ### Fase 2 — Integridade financeira
 
-**Status:** em operação, com endurecimento planejado.
+**Status:** em operação, com reconciliação fiscal ativa.
 
 - Persistir snapshot financeiro por BM: itens, débitos, créditos, descontos, ajustes fora de item e total final.
 - Bloquear geração fiscal quando o snapshot não fechar com o lote.
 - Criar relatório de reconciliação por competência e por empresa.
 - Adicionar testes para roubo/reposição, reparo, devolução antecipada e crédito em departamento diferente do inventário atual.
+- A prévia fiscal bloqueia o lote quando a soma dos ativos e dos ajustes não fecha com o total dos BMs.
 
 **Aceite:** nenhum BM aprovado sem reconciliação automática e evidência consultável.
 
 ### Fase 3 — Processamento assíncrono
 
-**Status:** proteção de timeout concluída; fila persistente completa é a próxima prioridade.
+**Status:** proteção de timeout e quarentena de entrega inconclusiva concluídas; fila persistente completa permanece como próxima prioridade.
 
 - Transformar envio em lote em fila persistente, um BM por trabalho.
 - Usar estados `PENDING`, `PROCESSING`, `SENT`, `FAILED`, `RETRYING` e `DEAD_LETTER`.
@@ -73,6 +74,7 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 - Separar geração de PDF, criação de Sheets, envio SMTP e registro da evidência.
 - Exibir progresso e falhas por BM, sem bloquear a tela do operador.
 - O cron atual possui margem de segurança de execução e informa trabalhos adiados.
+- Quando o provedor aceita a mensagem, mas a evidência local não é registrada, o trabalho entra em `DELIVERY_UNCONFIRMED`, fica visível em Administração e não é reenviado automaticamente.
 
 **Aceite:** lote de 100 BMs processado sem timeout, duplicidade ou perda de evidência.
 
@@ -102,13 +104,14 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 
 ### Fase 6 — Observabilidade e operação
 
-**Status:** fundação iniciada; expansão necessária.
+**Status:** fundação iniciada; reconciliação de e-mail adicionada e expansão necessária.
 
 - Centralizar logs estruturados com `correlation_id`, competência, BM, lote e provedor.
 - Criar alertas para falhas de cron, Milldesk, Google, SMTP, divergência fiscal e fila parada.
 - Medir latência de páginas críticas e consultas do banco.
 - Criar runbooks para e-mail não recebido, Sheet não criado, BM divergente, sincronismo incompleto e rollback.
 - Todas as requisições recebem `X-Request-Id` para correlação de incidentes.
+- A Administração lista entregas `DELIVERY_UNCONFIRMED` com BM, destinatários, horário, tentativas e motivo; a revisão ainda é somente informativa para não criar uma falsa confirmação.
 
 **Aceite:** incidente financeiro detectável e rastreável sem consulta manual dispersa em logs.
 
