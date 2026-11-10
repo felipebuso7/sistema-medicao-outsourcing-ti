@@ -43,3 +43,10 @@ Escopo: código, migrations, scripts, documentação e histórico Git local.
 3. P1: confirmar cron Milldesk e SMTP.
 4. P1: teste de lote da fila assíncrona.
 5. P1/P2: decomposição de páginas e expansão do design system.
+
+## Bloqueio de fechamento identificado em 10/11/2026
+
+- A prévia de BM exibiu `INVALID_PRICE_PERIOD` para 129 ocorrências.
+- A regra atual bloqueia corretamente quando há mais de uma política de preço válida na competência ou quando uma política não cobre todo o período.
+- A tela de Precificação passou a listar os tipos com múltiplas políticas válidas hoje, tornando o saneamento operacional possível sem liberar cálculo ambíguo (`a06766d`).
+- O alerta não prova, sozinho, se todas as 129 ocorrências são sobreposição ou vigência parcial; a confirmação depende da consulta dos dados comerciais na competência específica.
