@@ -12,6 +12,7 @@ Referências: `docs/MASTER_PLAN.md`, `docs/MVP_SCOPE.md`, `docs/GO_LIVE_CHECKLIS
 - O cron de sincronização Milldesk está em `vercel.json` como `0 9 * * *` UTC, correspondente a 06:00 em Brasília durante o horário atual; a execução real ainda não foi observada nesta sessão.
 - A fila de e-mail possui processamento por cron, claim, retry e `DELIVERY_UNCONFIRMED`, mas a especificação da fila avançada permanece marcada como não ativada no Plano Mestre.
 - A revisão visual autenticada continua pendente: a sessão Chrome/CDP disponível apresentou timeout.
+- O script `scripts/audit-production-readiness.ts` foi executado diretamente e parou de forma segura informando `NEXT_PUBLIC_SUPABASE_URL` ausente; não houve tentativa de mascarar essa ausência nem de executar efeitos externos.
 
 ## Matriz única de acompanhamento
 
@@ -51,6 +52,13 @@ Referências: `docs/MASTER_PLAN.md`, `docs/MVP_SCOPE.md`, `docs/GO_LIVE_CHECKLIS
 - Auditoria da criação de Google Sheets e presença dos links nos e-mails.
 - Verificação da reconciliação fiscal com ajustes.
 - Confirmar execução do cron Milldesk.
+
+## Verificações desta retomada
+
+- TypeScript: aprovado.
+- `scripts/audit-production-readiness.ts`: executável, mas bloqueado por variável de ambiente ausente (`NEXT_PUBLIC_SUPABASE_URL`).
+- `pnpm qa:readiness` e `pnpm test`: bloqueados pelo ambiente sandbox ao tentar criar symlink no store do pnpm (`EPERM`); isso é limitação de execução local, não falha funcional comprovada.
+- Auditoria npm: registry indisponível (`ENOTFOUND`), sem resultado novo de vulnerabilidades.
 
 ### Depois — completar o MVP operacional
 
