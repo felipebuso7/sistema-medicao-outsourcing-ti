@@ -67,6 +67,7 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
     subtotalRows.push(invoiceRows.length - 1);
   }
   invoiceRows.push(["TOTAL GERAL", "", "", "", "", `=SUM(${subtotalRows.map(row => `F${row}`).join(",")})`]);
+  try {
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Faturamento!A1:F${invoiceRows.length}?valueInputOption=USER_ENTERED`, token, { method: "PUT", body: JSON.stringify({ values: invoiceRows }) });
 
   const detailHeaders = ["Filial", "Projeto", "Centro de custo", "Item", "Patrimônio", "Marca", "Modelo", "Colaborador", "Ativo", "Serial", "Data de entrega", "Dias cobrados", "Valor integral", "Valor proporcional", "Valor cobrado"];
@@ -102,6 +103,10 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
   await googleFetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}:batchUpdate`, token, { method: "POST", body: JSON.stringify({ requests }) });
   await shareGoogleReadOnly(id, token, input.recipients);
   const saved = await admin.from("fiscal_google_sheets").insert({ fiscal_batch_id: input.batchId, spreadsheet_id: id, spreadsheet_url: url, title, created_by: input.actorId });
-  if (saved.error) { try { await deleteGoogleSpreadsheet(id, token); } catch { /* limpeza compensatória é best-effort */ } throw new Error("Planilha fiscal criada, mas não foi possível salvar o link."); }
+  if (saved.error) throw new Error("Planilha fiscal criada, mas não foi possível salvar o link.");
+  } catch (error) {
+    try { await deleteGoogleSpreadsheet(id, token); } catch { /* limpeza compensatória é best-effort */ }
+    throw error;
+  }
   return { id, url };
 }
