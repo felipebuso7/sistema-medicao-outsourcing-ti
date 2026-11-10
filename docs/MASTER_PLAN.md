@@ -112,6 +112,7 @@ Manter o OneFlow como sistema confiável de contabilização de locações, gera
 - Criar runbooks para e-mail não recebido, Sheet não criado, BM divergente, sincronismo incompleto e rollback.
 - Todas as requisições recebem `X-Request-Id` para correlação de incidentes.
 - A Administração lista entregas `DELIVERY_UNCONFIRMED` com BM, destinatários, horário, tentativas e motivo; a revisão ainda é somente informativa para não criar uma falsa confirmação.
+- O procedimento operacional desse estado está documentado em `docs/RUNBOOK_EMAIL_DELIVERY_UNCONFIRMED.md`.
 
 **Aceite:** incidente financeiro detectável e rastreável sem consulta manual dispersa em logs.
 
