@@ -12,5 +12,6 @@ const styles: Record<string, string> = {
 };
 
 export function BillingStatusChip({ status }: { status: string }) {
-  return <span className={`inline-flex min-h-7 items-center rounded-full px-2.5 py-1 text-xs font-semibold ${styles[status] ?? "bg-slate-100 text-slate-700"}`}>{billingStatusLabel(status)}</span>;
+  const label = billingStatusLabel(status);
+  return <span className={`inline-flex min-h-7 items-center rounded-full px-2.5 py-1 text-xs font-semibold ${styles[status] ?? "bg-slate-100 text-slate-700"}`} aria-label={`Status: ${label}`}>{label}</span>;
 }
