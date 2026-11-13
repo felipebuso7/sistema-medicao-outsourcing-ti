@@ -56,11 +56,16 @@ export async function requestPasswordReset(_: LoginState, formData: FormData): P
   const parsed = emailSchema.safeParse(formData.get("email"));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const supabase = await createClient();
-  const origin = process.env.APP_URL ?? "http://localhost:3000";
+  const origin = process.env.VERCEL_ENV === "production"
+    ? "https://oneflow.tec.br"
+    : (process.env.APP_URL ?? "http://localhost:3000").trim().replace(/\/$/, "");
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, {
     redirectTo: `${origin}/auth/recovery`,
   });
-  if (error) return { error: "Não foi possível enviar o link. Tente novamente em alguns minutos." };
+  if (error) {
+    console.error("Falha ao solicitar recuperação de senha", { code: error.code, status: error.status, message: error.message });
+    return { error: "Não foi possível enviar ou validar o e-mail. Confira o endereço e tente novamente em alguns minutos." };
+  }
   return { error: "LINK_ENVIADO" };
 }
 

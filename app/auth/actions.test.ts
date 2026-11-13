@@ -28,6 +28,12 @@ describe("recuperação e solicitação pública de acesso", () => {
     expect(m.reset).toHaveBeenCalledWith("pessoa@example.com", { redirectTo: "https://app.example.com/auth/recovery" });
   });
 
+  it("usa o domínio oficial no ambiente de produção", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    await requestPasswordReset({}, form({ email: "pessoa@example.com" }));
+    expect(m.reset).toHaveBeenCalledWith("pessoa@example.com", { redirectTo: "https://oneflow.tec.br/auth/recovery" });
+  });
+
   it("registra solicitação sem criar usuário", async () => {
     const result = await requestPlatformAccess({}, form({ name: "Pessoa Teste", email: "Pessoa@Example.com", website: "" }));
     expect(result.error).toBe("SOLICITACAO_ENVIADA");
