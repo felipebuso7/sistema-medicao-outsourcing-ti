@@ -50,3 +50,9 @@ label > input, label > select, label > textarea { margin-top: .25rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+table { border-collapse: separate; border-spacing: 0; }
+table thead th { position: sticky; top: 0; z-index: 1; white-space: nowrap; background: var(--surface-container); color: var(--foreground); }
+table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-container) 38%, transparent); }
+table tbody tr:hover { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+table td, table th { border-bottom: 1px solid var(--line); }
