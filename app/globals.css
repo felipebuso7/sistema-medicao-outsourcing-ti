@@ -43,3 +43,10 @@ button[aria-busy="true"] {
   cursor: progress;
   filter: saturate(0.88);
 }
+
+/* Shared interaction baseline for dense operational screens. */
+input, select, textarea { min-height: 2.75rem; }
+label > input, label > select, label > textarea { margin-top: .25rem; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

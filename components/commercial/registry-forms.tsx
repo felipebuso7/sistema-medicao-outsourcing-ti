@@ -10,8 +10,8 @@ type Unit = { id: string; company_id: string; name: string };
 type Source = { field: "COMPANY" | "BILLING_UNIT"; source_value: string; asset_count: number };
 const initial: RegistryActionState = {};
 const input = "w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-orange-200";
-function Feedback({ state }: { state: RegistryActionState }) { return state.error ? <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{state.error}</p> : state.success ? <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-700">{state.success}</p> : null; }
-function Submit({ pending, children }: { pending: boolean; children: React.ReactNode }) { return <button disabled={pending} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{pending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}{children}</button>; }
+function Feedback({ state }: { state: RegistryActionState }) { return state.error ? <p role="alert" aria-live="assertive" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{state.error}</p> : state.success ? <p role="status" aria-live="polite" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700">{state.success}</p> : null; }
+function Submit({ pending, children }: { pending: boolean; children: React.ReactNode }) { return <button disabled={pending} aria-busy={pending} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#0c2c3d] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#123f55] disabled:cursor-wait disabled:opacity-60">{pending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}{pending ? "Salvando…" : children}</button>; }
 
 export function RegistryForms({ companies, units, sources }: { companies: Company[]; units: Unit[]; sources: Source[] }) {
   const [companyState, companyAction, companyPending] = useActionState(createCompany, initial);
