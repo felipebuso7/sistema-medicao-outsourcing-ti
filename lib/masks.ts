@@ -1,0 +1,4 @@
+export function digits(value: string) { return value.replace(/\D/g, ""); }
+export function maskPhone(value: string) { const v = digits(value).slice(0, 11); return v.length <= 10 ? v.replace(/(\d{2})(\d{0,4})(\d{0,4})/, (_, a, b, c) => [a && `(${a})`, b, c].filter(Boolean).join(" ")) : v.replace(/(\d{2})(\d{5})(\d{0,4})/, (_, a, b, c) => `(${a}) ${b}${c ? `-${c}` : ""}`); }
+export function maskCpfCnpj(value: string) { const v = digits(value).slice(0, 14); return v.length <= 11 ? v.replace(/(\d{3})(\d{0,3})(\d{0,3})(\d{0,2})/, (_, a, b, c, d) => [a, b && `.${b}`, c && `.${c}`, d && `-${d}`].filter(Boolean).join("")) : v.replace(/(\d{2})(\d{0,3})(\d{0,3})(\d{0,4})(\d{0,2})/, (_, a, b, c, d, e) => [a, b && `.${b}`, c && `.${c}`, d && `/${d}`, e && `-${e}`].filter(Boolean).join("")); }
+export function maskCep(value: string) { const v = digits(value).slice(0, 8); return v.length > 5 ? `${v.slice(0, 5)}-${v.slice(5)}` : v; }
