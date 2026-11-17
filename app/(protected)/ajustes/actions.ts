@@ -77,10 +77,11 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
     if (pricingResult.error) return { error: "Não foi possível localizar o valor vigente do ativo para calcular a devolução." };
     const pricing = selectPeriodPricing((pricingResult.data ?? []).map((row) => ({ id: row.id, assetTypeId: row.asset_type_id, billingEnabled: row.billing_enabled, monthlyPriceCents: row.monthly_price ? decimalToCents(row.monthly_price) : 0, effectiveFrom: row.effective_from, effectiveTo: row.effective_to })), targetPeriod.start_date, targetPeriod.end_date).get(asset.asset_type_id);
     if (!pricing?.billingEnabled || pricing.pricingIssue || !pricing.monthlyPriceCents) return { error: "O ativo não possui uma política comercial válida para calcular a devolução antecipada." };
-    const unusedDays = Math.max(0, Math.round((Date.parse(`${targetPeriod.end_date}T00:00:00Z`) - Date.parse(`${returnDate}T00:00:00Z`)) / 86_400_000));
     const totalDays = Math.round((Date.parse(`${targetPeriod.end_date}T00:00:00Z`) - Date.parse(`${targetPeriod.start_date}T00:00:00Z`)) / 86_400_000) + 1;
-    amount = (roundHalfUpRatio(pricing.monthlyPriceCents, unusedDays, totalDays) / 100).toFixed(2);
-    if (Number(amount) <= 0) return { error: "A devolução ocorreu no último dia do período; não há dias não utilizados para creditar." };
+    const usageStart = asset.delivered_at > targetPeriod.start_date ? asset.delivered_at : targetPeriod.start_date;
+    const usedDays = Math.max(0, Math.round((Date.parse(`${returnDate}T00:00:00Z`) - Date.parse(`${usageStart}T00:00:00Z`)) / 86_400_000) + 1);
+    amount = (roundHalfUpRatio(pricing.monthlyPriceCents, usedDays, totalDays) / 100).toFixed(2);
+    if (Number(amount) <= 0) return { error: "Não há dias utilizados para gerar cobrança proporcional." };
   }
   const effectiveDateForRecord = data.type === "EARLY_RETURN" ? data.effectiveDate! : data.adjustmentDate;
   const datePtBr = effectiveDateForRecord.split("-").reverse().join("/");
