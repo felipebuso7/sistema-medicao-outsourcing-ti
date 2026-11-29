@@ -81,8 +81,11 @@ export class MilldeskInventoryProvider implements InventoryProvider {
   private readonly sleep: Sleep;
 
   constructor(private readonly options: ProviderOptions) {
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxAttempts = options.maxAttempts ?? 3;
+    // The Milldesk endpoint has shown intermittent availability during the
+    // early-morning cron window. Keep the normal request bounded, but allow
+    // the scheduled job enough time to recover without requiring a manual run.
+    this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.maxAttempts = options.maxAttempts ?? 5;
     this.fetchFn = options.fetchFn ?? fetch;
     this.sleep = options.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
   }
@@ -119,7 +122,10 @@ export class MilldeskInventoryProvider implements InventoryProvider {
       } catch (error) {
         if (error instanceof InventoryProviderError && error.code === "HTTP_NON_RETRYABLE") throw error;
         lastError = error;
-        if (attempt < this.maxAttempts) await this.sleep(250 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100));
+        if (attempt < this.maxAttempts) {
+          // Exponential backoff: 5s, 10s, 20s and 40s (+ jitter).
+          await this.sleep(5_000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500));
+        }
       }
     }
 
