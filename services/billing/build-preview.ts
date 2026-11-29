@@ -32,8 +32,11 @@ export function buildBillingPreview(input:{period:BillingPeriod;assets:PreviewAs
   if(!asset.billingUnitId){issues.push({code:"MISSING_UNIT",message:"Ativo sem obra/departamento.",assetId:asset.id,blocking:true});continue}
   const rule=input.rules.get(asset.assetTypeId);
   if(!rule){issues.push({code:"MISSING_PRICE",message:"Tipo sem política comercial vigente; ativo desconsiderado no BM.",assetId:asset.id,blocking:false});continue}
-  if(rule.pricingIssue){issues.push({code:"INVALID_PRICE_PERIOD",message:rule.pricingIssue,assetId:asset.id,blocking:true});continue}
+  // A policy marked as non-billable is intentionally outside the BM. Its
+  // dates may be partial or overlap while the inventory is being catalogued;
+  // that must not block billable assets in the same department.
   if(!rule.billingEnabled)continue;
+  if(rule.pricingIssue){issues.push({code:"INVALID_PRICE_PERIOD",message:rule.pricingIssue,assetId:asset.id,blocking:true});continue}
   const billableAsset: PreviewAsset={...asset,deliveredAt:normalizeBillingDeliveryDate(asset.deliveredAt)};
   // An asset can move after a billing error. In that case an asset-level
   // adjustment belongs to the financial destination selected by the user,

@@ -26,4 +26,11 @@ describe("vigência da precificação mensal", () => {
     expect(buildBillingPreview(input).charged).toBe(0);
     expect(buildBillingPreview({ ...input, assets: [{ ...asset, billingUnitBillingEnabled: false }] }).issues).toEqual([]);
   });
+  it("não bloqueia tipo explicitamente não cobrável com vigência parcial", () => {
+    const asset: PreviewAsset = { id: "asset", enabled: true, hostname: null, serial: null, employeeName: null, deliveredAt: "2026-08-01", companyId: "company", companyName: "Empresa", billingUnitId: "unit", billingUnitName: "Obra", assetTypeId: "type" };
+    const nonBillable = { ...rule, billingEnabled: false, effectiveFrom: "2026-08-15" };
+    const preview = buildBillingPreview({ assets: [asset], period: { startDate: "2026-08-01", endDate: "2026-08-31" }, rules: selectPeriodPricing([nonBillable], "2026-08-01", "2026-08-31"), adjustments: [] });
+    expect(preview.issues).toEqual([]);
+    expect(preview.charged).toBe(0);
+  });
 });
