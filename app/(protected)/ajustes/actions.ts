@@ -83,6 +83,11 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
     amount = (roundHalfUpRatio(pricing.monthlyPriceCents, usedDays, totalDays) / 100).toFixed(2);
     if (Number(amount) <= 0) return { error: "Não há dias utilizados para gerar cobrança proporcional." };
   }
+  if (data.type === "REPLACEMENT" || data.type === "EARLY_RETURN") {
+    const duplicate = await supabase.from("billing_adjustments").select("id").eq("asset_id", asset.id).eq("billing_period_id", targetPeriod.id).eq("type", data.type).neq("status", "CANCELLED").limit(1).maybeSingle();
+    if (duplicate.error) return { error: "Não foi possível verificar ajustes substitutivos existentes." };
+    if (duplicate.data) return { error: data.type === "REPLACEMENT" ? "Este ativo já possui uma reposição lançada nesta competência." : "Este ativo já possui uma devolução antecipada nesta competência." };
+  }
   const effectiveDateForRecord = data.type === "EARLY_RETURN" ? data.effectiveDate! : data.adjustmentDate;
   const datePtBr = effectiveDateForRecord.split("-").reverse().join("/");
   const description = `[DATA_AJUSTE:${effectiveDateForRecord}] ${data.description || data.reason}`;
@@ -91,7 +96,10 @@ export async function createAdjustment(_: AdjustmentState, formData: FormData): 
     scope: "ASSET", type: data.type, reason: data.reason, description, amount, quantity: 1, effective_date: data.type === "EARLY_RETURN" ? data.effectiveDate : null,
     created_by: user.id, status: "DRAFT",
   }).select("id").single();
-  if (inserted.error || !inserted.data) return { error: "Não foi possível salvar o ajuste." };
+  if (inserted.error || !inserted.data) {
+    if (inserted.error?.code === "23505" && (data.type === "REPLACEMENT" || data.type === "EARLY_RETURN")) return { error: data.type === "REPLACEMENT" ? "Este ativo já possui uma reposição lançada nesta competência." : "Este ativo já possui uma devolução antecipada nesta competência." };
+    return { error: "Não foi possível salvar o ajuste." };
+  }
   const approved = await supabase.rpc("transition_adjustment", { p_adjustment_id: inserted.data.id, p_target: "APPROVED", p_reason: null });
   if (approved.error) return { error: "O ajuste foi salvo como rascunho, mas não pôde ser programado. Use “Aprovar legado” na lista." };
   revalidatePath("/ajustes"); revalidatePath("/cobrancas");
