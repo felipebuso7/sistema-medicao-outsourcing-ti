@@ -84,7 +84,7 @@ function drawAdjustmentDetails(pdf: PDFDocument, data: BillingPdfData, regular: 
     if (y - height < 62) newPage();
     page.drawText(adjustmentTypeLabel(adjustment.type), {x: 48, y, size: 8, font: regular, color: navy});
     reasonLines.forEach((line, index) => page.drawText(line, {x: 145, y: y - index * 10, size: 8, font: regular, color: navy}));
-    const signed = ["CREDIT", "DISCOUNT"].includes(adjustment.type) ? -Math.abs(adjustment.totalAmount) : Math.abs(adjustment.totalAmount);
+    const signed = ["CREDIT", "DISCOUNT", "EARLY_RETURN"].includes(adjustment.type) ? -Math.abs(adjustment.totalAmount) : Math.abs(adjustment.totalAmount);
     drawAmount(page, signed, 460, 548, y, 8, bold, navy);
     page.drawLine({start: {x: 42, y: y - height + 5}, end: {x: 553, y: y - height + 5}, thickness: 0.4, color: rgb(0.84, 0.87, 0.89)});
     y -= height;

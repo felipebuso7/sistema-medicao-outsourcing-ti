@@ -5,7 +5,7 @@ import { extractCostCenter, extractItem, extractModel, extractPatrimony, formatB
 
 const project = (value: string) => value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1]?.trim() ?? value;
 const currencyFormat = { type: "CURRENCY", pattern: "R$ #,##0.00" };
-const signedAdjustmentAmount = (type: string, amount: number) => ["CREDIT", "DISCOUNT"].includes(type) ? -Math.abs(amount) : Math.abs(amount);
+const signedAdjustmentAmount = (type: string, amount: number) => ["CREDIT", "DISCOUNT", "EARLY_RETURN"].includes(type) ? -Math.abs(amount) : Math.abs(amount);
 const cleanAdjustmentDescription = (value: string | null, reason: string) => {
   const clean = (value ?? "").replace(/^\[DATA_AJUSTE:\d{4}-\d{2}-\d{2}\]\s*/i, "").trim();
   return clean && clean !== reason.trim() ? clean : "";

@@ -71,7 +71,6 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
   const isEarlyReturn = earlyReturnAmountCents !== null;
   let recurring = proportionalBaseAmountCents;
   if (replacementAmountCents !== null) recurring = replacementAmountCents;
-  if (earlyReturnAmountCents !== null) recurring = 0;
   let debits = 0;
   let credits = 0;
   let discounts = 0;
@@ -80,7 +79,7 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
     if (adjustment.type === "REPLACEMENT" || adjustment.type === "PROPORTIONAL_OVERRIDE") continue;
     const amount = adjustment.amountCents * adjustment.quantity;
     if (adjustment.type === "CREDIT") credits += amount;
-    else if (adjustment.type === "EARLY_RETURN") debits += amount;
+    else if (adjustment.type === "EARLY_RETURN") credits += Math.max(0, proportionalBaseAmountCents - amount);
     else if (adjustment.type === "DISCOUNT") discounts += amount;
     else debits += amount;
   }
@@ -94,8 +93,8 @@ export function calculateAssetCharge(input: AssetChargeInput): AssetChargeResult
     // A replacement is not rent plus a surcharge. Its full value must remain
     // visibly in the "Ajustes" column so the client can reconcile it with
     // the theft/loss record without a hidden rental component.
-    baseMonthlyPriceCents: isReplacement || isEarlyReturn ? 0 : input.pricingRule.monthlyPriceCents, billableStartDate, billableEndDate: input.period.endDate,
-    totalDaysInPeriod, billableDays, proportionalBaseAmountCents: isReplacement || isEarlyReturn ? 0 : proportionalBaseAmountCents, adjustmentsTotalCents: finalAmountCents - (isReplacement || isEarlyReturn ? 0 : proportionalBaseAmountCents),
+    baseMonthlyPriceCents: isReplacement ? 0 : input.pricingRule.monthlyPriceCents, billableStartDate, billableEndDate: input.period.endDate,
+    totalDaysInPeriod, billableDays, proportionalBaseAmountCents: isReplacement ? 0 : proportionalBaseAmountCents, adjustmentsTotalCents: finalAmountCents - (isReplacement ? 0 : proportionalBaseAmountCents),
     finalAmountCents, cappedCreditCents, debitsAmountCents: debits + (isReplacement ? recurring : 0),
     creditsAmountCents: effectiveCredits, discountAmountCents: effectiveDiscounts,
     calculationReason: earlyReturns[0]

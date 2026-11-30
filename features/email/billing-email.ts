@@ -6,7 +6,7 @@ export type BillingEmailAdjustment = { type: string; reason: string; totalAmount
 export function buildBillingEmail(input:{companyName:string;unitName:string;month:number;year:number;assetCount:number;finalAmount:number;debitsAmount:number;creditsAmount:number;discountAmount:number;adjustments?: BillingEmailAdjustment[]}, template: EmailTemplate = DEFAULT_BM_TEMPLATE) {
   const reference=`${String(input.month).padStart(2,"0")}/${input.year}`; const adjustments=input.debitsAmount+input.creditsAmount+input.discountAmount; const lastDay=new Date(Date.UTC(input.year,input.month,0)).getUTCDate(); const period=`01/${String(input.month).padStart(2,"0")}/${input.year} a ${String(lastDay).padStart(2,"0")}/${String(input.month).padStart(2,"0")}/${input.year}`;
   const adjustmentLines = (input.adjustments ?? []).map((adjustment) => {
-    const credit = ["CREDIT", "DISCOUNT"].includes(adjustment.type);
+    const credit = ["CREDIT", "DISCOUNT", "EARLY_RETURN"].includes(adjustment.type);
     return `• ${adjustmentLabel(adjustment.type)} — ${adjustment.reason}: ${credit ? "-" : "+"}${formatBrl(Math.abs(adjustment.totalAmount))}`;
   });
   const values={ empresa:input.companyName, departamento: input.unitName, competencia: reference, periodo_medicao:period, quantidade_ativos:String(input.assetCount), total: formatBrl(input.finalAmount), ajustes: adjustmentLines.length ? `Ajustes, créditos e descontos:\n${adjustmentLines.join("\n")}` : adjustments > 0 ? `Ajustes, créditos e descontos: ${formatBrl(adjustments)}` : "Não há ajustes para o período." };
