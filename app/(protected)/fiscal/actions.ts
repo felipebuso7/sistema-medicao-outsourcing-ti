@@ -15,6 +15,7 @@ import { buildFiscalPreviewSnapshot, fiscalPreviewHash, type FiscalPreviewAdjust
 const createSchema = z.object({ periodId: z.string().uuid(), idempotencyKey: z.string().uuid() });
 const batchSchema = z.object({ batchId: z.string().uuid() });
 const closeSchema = z.object({ batchId: z.string().uuid(), idempotencyKey: z.string().uuid(), confirmation: z.literal("CLOSE") });
+const cancelBatchSchema = z.object({ batchId: z.string().uuid(), reason: z.string().trim().min(10).max(2000) });
 const sendSchema = z.object({ batchId: z.string().uuid(), idempotencyKey: z.string().uuid(), to: z.string().min(3), cc: z.string(), subject: z.string().trim().min(5).max(240), body: z.string().trim().min(20).max(10_000) });
 const addresses = (value: string) => value.split(/[,;\n]/).map((item) => item.trim().toLowerCase()).filter(Boolean);
 export type FiscalEmailState = { error?: string; success?: string };
@@ -148,5 +149,14 @@ export async function closeFiscalPeriod(formData: FormData) {
   if (!parsed.success) throw new Error("Confirme conscientemente o encerramento da competência.");
   const result = await createAdminClient().rpc("close_fiscal_period", { p_batch_id: parsed.data.batchId, p_actor_id: user.id, p_idempotency_key: parsed.data.idempotencyKey });
   if (result.error) throw new Error("A competência não pôde ser encerrada. Confirme se o lote fiscal foi enviado e se todos os BMs ativos estão aprovados e incluídos no lote.");
+  revalidatePath("/fiscal"); revalidatePath("/cobrancas/historico");
+}
+
+export async function cancelFiscalBatch(formData: FormData) {
+  const user = await authorized(); if (!user) return;
+  const parsed = cancelBatchSchema.safeParse({ batchId: formData.get("batchId"), reason: formData.get("reason") });
+  if (!parsed.success) throw new Error("Informe um motivo com pelo menos 10 caracteres para cancelar o lote fiscal.");
+  const result = await createAdminClient().rpc("cancel_fiscal_batch", { p_batch_id: parsed.data.batchId, p_actor_id: user.id, p_reason: parsed.data.reason });
+  if (result.error) throw new Error(result.error.message.includes("enviado") ? "O lote já foi enviado ao Fiscal e não pode ser cancelado." : "O lote fiscal não pôde ser cancelado.");
   revalidatePath("/fiscal"); revalidatePath("/cobrancas/historico");
 }

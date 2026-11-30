@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Download, Mail } from "lucide-react";
 import Link from "next/link";
-import { closeFiscalPeriod, createFiscalBatch, generateFiscalDocument } from "./actions";
+import { cancelFiscalBatch, closeFiscalPeriod, createFiscalBatch, generateFiscalDocument } from "./actions";
 import { buildFiscalEmail } from "@/features/email/fiscal-email";
 import { formatBrl } from "@/features/pricing/domain/pricing";
 import { currentCompetence } from "@/lib/domain";
@@ -96,7 +96,7 @@ export default async function FiscalPage({ searchParams }: { searchParams: Promi
 
     {!finalized && periodId && previewRows.length && !livePreview.reconciled ? <section className="rounded-xl border border-red-300 bg-red-50 p-5 text-sm text-red-950"><strong>Consolidação fiscal bloqueada por divergência.</strong><p className="mt-1">Ativos: {formatBrl(livePreview.assetTotal)} · Ajustes sem ativo: {formatBrl(livePreview.adjustmentTotal)} · BMs: {formatBrl(livePreview.finalAmount)}. Revise os ajustes antes de gerar o lote fiscal.</p></section> : null}
     {batch ? <section className="space-y-4 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950">
-      <div className="flex flex-wrap items-center justify-between gap-3"><span>{finalized ? <><strong>Faturamento final consolidado</strong><br/></> : null}<strong>{batch.batch_number}</strong> · {batch.status} · {batch.billing_count} boletins · {batch.asset_count} ativos · {formatBrl(batch.final_amount)}</span><span className="font-mono text-[10px]">SHA-256 {batch.snapshot_hash.slice(0, 16)}…</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><span>{finalized ? <><strong>Faturamento final consolidado</strong><br/></> : null}<strong>{batch.batch_number}</strong> · {batch.status} · {batch.billing_count} boletins · {batch.asset_count} ativos · {formatBrl(batch.final_amount)}</span><div className="flex items-center gap-3"><span className="font-mono text-[10px]">SHA-256 {batch.snapshot_hash.slice(0, 16)}…</span>{!finalized && (batch.status === "DRAFT" || batch.status === "READY") ? <details className="relative"><summary className="cursor-pointer rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-bold text-amber-800">Cancelar lote fiscal</summary><form action={cancelFiscalBatch} className="absolute right-0 z-10 mt-2 w-80 rounded-lg border bg-white p-3 shadow-lg"><input type="hidden" name="batchId" value={batch.id}/><label className="text-xs font-bold text-slate-700">Motivo do cancelamento<textarea name="reason" required minLength={10} maxLength={2000} className="mt-2 min-h-20 w-full rounded border p-2 text-xs" placeholder="Ex.: ajustes precisam ser corrigidos antes do envio"/></label><button className="mt-2 w-full rounded bg-amber-700 px-3 py-2 text-xs font-bold text-white">Confirmar cancelamento</button></form></details> : null}</div></div>
       <div className="flex flex-wrap gap-2">
         {batch.status === "DRAFT" || batch.status === "READY" ? <form action={generateFiscalDocument}><input type="hidden" name="batchId" value={batch.id}/><button className="rounded-lg bg-[#0b334f] px-4 py-2 text-xs font-bold text-white">{document ? "Gerar nova versão do faturamento consolidado" : "Gerar faturamento consolidado"}</button></form> : null}
         {document ? <a className="flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2 text-xs font-bold" href={`/api/fiscal/${batch.id}/xlsx`}><Download className="h-4 w-4"/>Baixar XLSX v{document.version}</a> : null}
