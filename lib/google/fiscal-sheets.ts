@@ -6,6 +6,10 @@ import { extractCostCenter, extractItem, extractModel, extractPatrimony, formatB
 const project = (value: string) => value.match(/\(\s*Projeto\s+([^\)]+)\)/i)?.[1]?.trim() ?? value;
 const currencyFormat = { type: "CURRENCY", pattern: "R$ #,##0.00" };
 const signedAdjustmentAmount = (type: string, amount: number) => ["CREDIT", "DISCOUNT"].includes(type) ? -Math.abs(amount) : Math.abs(amount);
+const cleanAdjustmentDescription = (value: string | null, reason: string) => {
+  const clean = (value ?? "").replace(/^\[DATA_AJUSTE:\d{4}-\d{2}-\d{2}\]\s*/i, "").trim();
+  return clean && clean !== reason.trim() ? clean : "";
+};
 
 type FiscalItem = {
   billing_id: string;
@@ -52,7 +56,7 @@ export async function createOrGetFiscalGoogleSheet(input: { batchId: string; act
   // Aba operacional para o Fiscal: ativos e ajustes financeiros, agrupados por filial e projeto.
   const financialRows: FiscalFinancialRow[] = [
     ...items.map(item => ({ company: item.company_snapshot, unit: item.billing_unit_snapshot, costCenter: extractCostCenter(item.patrimony_snapshot), item: extractItem(item.model_snapshot), amount: Number(item.final_amount), detail: [item.company_snapshot, project(item.billing_unit_snapshot), extractCostCenter(item.patrimony_snapshot), extractItem(item.model_snapshot), extractPatrimony(item.patrimony_snapshot), item.manufacturer_snapshot ?? "", extractModel(item.model_snapshot), item.employee_snapshot ?? "", item.hostname_snapshot ?? "", item.serial_snapshot ?? "", formatBrazilDate(item.delivery_date_snapshot), item.billable_days, Number(item.monthly_price_snapshot), Number(item.proportional_amount), Number(item.final_amount)] })),
-    ...adjustments.map(adjustment => { const billing = billingMeta.get(adjustment.billing_id); if (!billing) throw new Error("Ajuste fiscal sem BM de origem."); const amount = signedAdjustmentAmount(adjustment.type_snapshot, Number(adjustment.total_snapshot)); return { company: billing.company_snapshot, unit: billing.billing_unit_snapshot, costCenter: "", item: `AJUSTE - ${adjustment.type_snapshot}`, amount, detail: [billing.company_snapshot, project(billing.billing_unit_snapshot), "", `AJUSTE - ${adjustment.type_snapshot}`, "", "", "", `Ajuste: ${adjustment.type_snapshot}`, adjustment.reason_snapshot, adjustment.description_snapshot ?? "", "", 0, 0, 0, amount] }; }),
+    ...adjustments.map(adjustment => { const billing = billingMeta.get(adjustment.billing_id); if (!billing) throw new Error("Ajuste fiscal sem BM de origem."); const amount = signedAdjustmentAmount(adjustment.type_snapshot, Number(adjustment.total_snapshot)); const description = cleanAdjustmentDescription(adjustment.description_snapshot, adjustment.reason_snapshot); return { company: billing.company_snapshot, unit: billing.billing_unit_snapshot, costCenter: "", item: `AJUSTE - ${adjustment.type_snapshot}`, amount, detail: [billing.company_snapshot, project(billing.billing_unit_snapshot), "", `AJUSTE - ${adjustment.type_snapshot}`, "", "", "", "Ajuste", adjustment.reason_snapshot, description, "", 0, 0, 0, amount] }; }),
   ];
   const grouped = new Map<string, FiscalFinancialRow[]>();
   for (const row of financialRows) { const key = `${row.company}\u0000${project(row.unit)}`; grouped.set(key, [...(grouped.get(key) ?? []), row]); }
